@@ -40,6 +40,9 @@
     <string name="home_open_link_label">Open %1$s</string>
     <string name="home_open_link_error">Could not open that link on this device.</string>
     <string name="home_show_all_button">Show all (%1$d)</string>
+    <string name="home_hidden_noise_note">%1$d unrelated promos hidden (women\'s/kids\'/appliances). Wishlist items always show.</string>
+    <string name="home_show_original">Show original text</string>
+    <string name="home_hide_original">Hide original text</string>
     <string name="home_best_match_title">Best match right now</string>
     <string name="home_no_relevant_matches">No deals match your active wishlist yet. Scout stays quiet rather than pushing unrelated discounts.</string>
     <string name="verdict_buy_now">Buy now</string>
@@ -148,7 +151,11 @@
     <string name="settings_send_alerts_permission_note">Allow notification permission to receive alerts.</string>
     <string name="settings_threshold_buy_now">Buy now only</string>
     <string name="settings_threshold_worth_considering">Buy now &amp; Worth considering</string>
-    <string name="settings_preferences_section">Preferences</string>
+    <string name="settings_preferences_section">Personal Feed Filters</string>
+    <string name="settings_hide_womens_title">Hide women\'s &amp; kids\' deals</string>
+    <string name="settings_hide_womens_subtitle">Hides them even in All unless added to your Wishlist.</string>
+    <string name="settings_hide_appliances_title">Hide unrelated categories</string>
+    <string name="settings_hide_appliances_subtitle">Hides TVs, geysers, kitchen &amp; home appliances unless in your Wishlist.</string>
     <string name="settings_currency_title">Currency</string>
     <string name="settings_currency_value">INR (₹)</string>
     <string name="settings_data_section">Privacy &amp; Data</string>

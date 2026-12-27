@@ -1,6 +1,7 @@
 package com.example.scout.ui.home
 
 import com.example.scout.domain.dedup.DealFingerprinter
+import com.example.scout.domain.extraction.DealTextParser
 import com.example.scout.domain.model.DealEvaluation
 import com.example.scout.domain.model.DealFeedbackStatus
 import com.example.scout.domain.model.ExtractedProduct
@@ -20,8 +21,6 @@ enum class DealSortOption {
     NEWEST
 }
 
-private val STRIP_URL_REGEX = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
-
 data class DealFeedItem(
     val deal: RawDealInput,
     val enrichment: ExtractedProduct?,
@@ -30,35 +29,20 @@ data class DealFeedItem(
     val isEnriching: Boolean
 ) {
     /**
-     * Resolves a clear, URL-free product title so users immediately know what each deal is.
+     * Resolves a clear, hype-free, URL-free product title so users instantly know what the item is.
      */
     val displayTitle: String
         get() {
             val fromEnrichment = enrichment?.title?.trim()?.takeIf { it.isNotEmpty() }
             if (fromEnrichment != null) return fromEnrichment
 
-            val fromRawTitle = deal.rawTitle
-                ?.replace(STRIP_URL_REGEX, " ")
-                ?.replace(Regex("""\s+"""), " ")
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
-            if (fromRawTitle != null) return fromRawTitle
-
-            val fromRawText = deal.rawText
-                .replace(STRIP_URL_REGEX, " ")
-                .lineSequence()
-                .map { it.trim() }
-                .firstOrNull { it.isNotEmpty() }
-                ?.take(100)
-            if (fromRawText != null) return fromRawText
+            val cleaned = DealTextParser.cleanProductTitle(deal.rawTitle, deal.rawText)
+            if (cleaned != null) return cleaned
 
             return DealFingerprinter.displayHost(openableUrl)?.let { "Product from $it" }
                 ?: "Untitled deal"
         }
 
-    /**
-     * Returns a validated http/https URL safe to launch in a browser or retailer app.
-     */
     val openableUrl: String?
         get() {
             val candidate = enrichment?.canonicalUrl ?: deal.extractedUrl ?: deal.normalizedUrl
@@ -92,6 +76,7 @@ data class AddDealDraft(
 
 data class HomeUiState(
     val allItems: List<DealFeedItem> = emptyList(),
+    val hiddenNoiseCount: Int = 0,
     val filter: DealFeedFilter = DealFeedFilter.RELEVANT,
     val sortOption: DealSortOption = DealSortOption.CONFIDENCE,
     val addDealDraft: AddDealDraft? = null

@@ -34,6 +34,8 @@ class DataStoreUserPreferencesRepository(
         val ALERTS_ENABLED = booleanPreferencesKey("alerts_enabled")
         val ALERT_THRESHOLD = stringPreferencesKey("alert_threshold")
         val ALERTED_FINGERPRINTS = stringPreferencesKey("alerted_fingerprints")
+        val HIDE_WOMENS_AND_KIDS = booleanPreferencesKey("hide_womens_and_kids")
+        val HIDE_UNRELATED_CATEGORIES = booleanPreferencesKey("hide_unrelated_categories")
     }
 
     override fun observe(): Flow<UserPreferences> =
@@ -51,7 +53,9 @@ class DataStoreUserPreferencesRepository(
                 monitoredPackages = prefs[Keys.MONITORED_PACKAGES] ?: MonitoredApp.defaultPackages,
                 alertsEnabled = prefs[Keys.ALERTS_ENABLED] ?: false,
                 alertThreshold = threshold,
-                alertedFingerprints = fingerprints
+                alertedFingerprints = fingerprints,
+                hideWomensAndKids = prefs[Keys.HIDE_WOMENS_AND_KIDS] ?: true,
+                hideUnrelatedCategories = prefs[Keys.HIDE_UNRELATED_CATEGORIES] ?: true
             )
         }
 
@@ -81,6 +85,18 @@ class DataStoreUserPreferencesRepository(
     override suspend fun setAlertThreshold(threshold: AlertThreshold) {
         context.userPreferencesDataStore.edit { prefs ->
             prefs[Keys.ALERT_THRESHOLD] = threshold.name
+        }
+    }
+
+    override suspend fun setHideWomensAndKids(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.HIDE_WOMENS_AND_KIDS] = enabled
+        }
+    }
+
+    override suspend fun setHideUnrelatedCategories(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.HIDE_UNRELATED_CATEGORIES] = enabled
         }
     }
 

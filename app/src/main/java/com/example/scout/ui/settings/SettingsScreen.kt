@@ -113,6 +113,8 @@ fun SettingsRoute(
             }
         },
         onSelectAlertThreshold = viewModel::setAlertThreshold,
+        onToggleHideWomensAndKids = viewModel::setHideWomensAndKids,
+        onToggleHideUnrelated = viewModel::setHideUnrelatedCategories,
         onToggleApp = viewModel::setPackageMonitored,
         onClearDiagnostics = diagnostics::clear,
         modifier = modifier
@@ -132,6 +134,8 @@ fun SettingsScreen(
     onToggleNotificationIngestion: (Boolean) -> Unit,
     onToggleAlerts: (Boolean) -> Unit,
     onSelectAlertThreshold: (AlertThreshold) -> Unit,
+    onToggleHideWomensAndKids: (Boolean) -> Unit,
+    onToggleHideUnrelated: (Boolean) -> Unit,
     onToggleApp: (packageName: String, monitored: Boolean) -> Unit,
     onClearDiagnostics: () -> Unit,
     modifier: Modifier = Modifier
@@ -228,6 +232,26 @@ fun SettingsScreen(
             }
             item {
                 SectionHeader(text = stringResource(R.string.settings_preferences_section))
+                ListItem(
+                    headlineContent = { Text(text = stringResource(R.string.settings_hide_womens_title)) },
+                    supportingContent = { Text(text = stringResource(R.string.settings_hide_womens_subtitle)) },
+                    trailingContent = {
+                        Switch(
+                            checked = preferences.hideWomensAndKids,
+                            onCheckedChange = onToggleHideWomensAndKids
+                        )
+                    }
+                )
+                ListItem(
+                    headlineContent = { Text(text = stringResource(R.string.settings_hide_appliances_title)) },
+                    supportingContent = { Text(text = stringResource(R.string.settings_hide_appliances_subtitle)) },
+                    trailingContent = {
+                        Switch(
+                            checked = preferences.hideUnrelatedCategories,
+                            onCheckedChange = onToggleHideUnrelated
+                        )
+                    }
+                )
                 ListItem(
                     headlineContent = { Text(text = stringResource(R.string.settings_currency_title)) },
                     supportingContent = { Text(text = stringResource(R.string.settings_currency_value)) }
@@ -445,6 +469,8 @@ private fun SettingsScreenSetupNeededPreview() {
             onToggleNotificationIngestion = {},
             onToggleAlerts = {},
             onSelectAlertThreshold = {},
+            onToggleHideWomensAndKids = {},
+            onToggleHideUnrelated = {},
             onToggleApp = { _, _ -> },
             onClearDiagnostics = {}
         )

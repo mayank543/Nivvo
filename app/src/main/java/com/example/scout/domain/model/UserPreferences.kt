@@ -32,5 +32,7 @@ data class UserPreferences(
     val monitoredPackages: Set<String> = MonitoredApp.defaultPackages,
     val alertsEnabled: Boolean = false,
     val alertThreshold: AlertThreshold = AlertThreshold.BUY_NOW_ONLY,
-    val alertedFingerprints: List<String> = emptyList()
+    val alertedFingerprints: List<String> = emptyList(),
+    val hideWomensAndKids: Boolean = true,
+    val hideUnrelatedCategories: Boolean = true
 )

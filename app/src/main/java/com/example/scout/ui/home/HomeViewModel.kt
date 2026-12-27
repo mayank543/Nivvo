@@ -7,6 +7,7 @@ import com.example.scout.data.alerts.ScoutNotifier
 import com.example.scout.domain.alerts.AlertDecision
 import com.example.scout.domain.alerts.AlertPolicy
 import com.example.scout.domain.extraction.ProductEnricher
+import com.example.scout.domain.filtering.NoiseFilterPolicy
 import com.example.scout.domain.ingestion.IngestRawDealUseCase
 import com.example.scout.domain.matching.DealMatcher
 import com.example.scout.domain.model.DealFeedbackStatus
@@ -14,6 +15,7 @@ import com.example.scout.domain.model.DealIngestionOutcome
 import com.example.scout.domain.model.DealSource
 import com.example.scout.domain.model.EnrichmentOutcome
 import com.example.scout.domain.model.RawDealInput
+import com.example.scout.domain.model.UserPreferences
 import com.example.scout.domain.pricing.PriceAnalyzer
 import com.example.scout.domain.repository.DealFeedbackRepository
 import com.example.scout.domain.repository.DealRepository
@@ -50,7 +52,8 @@ class HomeViewModel(
         val filter: DealFeedFilter,
         val sortOption: DealSortOption,
         val draft: AddDealDraft?,
-        val loadingIds: Set<String>
+        val loadingIds: Set<String>,
+        val preferences: UserPreferences
     )
 
     val uiState: StateFlow<HomeUiState> = combine(
@@ -58,22 +61,46 @@ class HomeViewModel(
         dealRepository.observeEnrichments(),
         wishlistRepository.observeAll(),
         feedbackRepository.observeAll(),
-        combine(activeFilter, activeSort, addDealDraft, enrichingDealIds) { filter, sort, draft, loading ->
-            UiControls(filter, sort, draft, loading)
+        combine(
+            activeFilter,
+            activeSort,
+            addDealDraft,
+            enrichingDealIds,
+            preferencesRepository.observe()
+        ) { filter, sort, draft, loading, prefs ->
+            UiControls(filter, sort, draft, loading, prefs)
         }
     ) { deals, enrichments, wishlist, feedbackMap, controls ->
-        val feedItems = deals.map { deal ->
+        val visibleItems = mutableListOf<DealFeedItem>()
+        var hiddenNoise = 0
+
+        for (deal in deals) {
             val enrichment = enrichments[deal.id]
-            DealFeedItem(
+            val evaluation = DealMatcher.evaluate(deal, enrichment, wishlist)
+            val noiseReason = NoiseFilterPolicy.exclusionReason(
                 deal = deal,
                 enrichment = enrichment,
-                evaluation = DealMatcher.evaluate(deal, enrichment, wishlist),
-                feedbackStatus = feedbackMap[deal.id]?.status,
-                isEnriching = deal.id in controls.loadingIds
+                evaluation = evaluation,
+                preferences = controls.preferences
             )
+            if (noiseReason != null) {
+                hiddenNoise++
+            } else {
+                visibleItems.add(
+                    DealFeedItem(
+                        deal = deal,
+                        enrichment = enrichment,
+                        evaluation = evaluation,
+                        feedbackStatus = feedbackMap[deal.id]?.status,
+                        isEnriching = deal.id in controls.loadingIds
+                    )
+                )
+            }
         }
+
         HomeUiState(
-            allItems = feedItems,
+            allItems = visibleItems,
+            hiddenNoiseCount = hiddenNoise,
             filter = controls.filter,
             sortOption = controls.sortOption,
             addDealDraft = controls.draft

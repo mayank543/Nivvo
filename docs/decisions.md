@@ -66,6 +66,11 @@ Concise record of architectural and product decisions made while building Scout.
 - **Decision:** Use Android's `RecognizerIntent.ACTION_RECOGNIZE_SPEECH` (zero new deps, no `RECORD_AUDIO` permission) in `WishlistEditorSheet`, pre-filling structured fields via deterministic `WishlistTextParser` for user review before saving. Upgrade `DealMatcher` with `KeywordSynonyms` supporting compound normalization (`t shirt` ↔ `tshirt`), direct synonyms (`sweatpants` ↔ `joggers` ↔ `trackpants`), related garment styles (`t-shirt` → `polo` / `henley` / `crewneck`, capped at `WORTH_CONSIDERING`), and bounded Levenshtein typo tolerance (`sweat pent` → `sweatpant`).
 - **Why:** Handles real-world phrasing and typos locally with zero API cost while staying transparent about why a deal matched. When a wishlist title contains a known category noun, that noun family must match so color-only overlap (e.g. "Black socks" vs. "Black t-shirt") is rejected.
 
+## D-016: Personal noise filters & lightweight cached thumbnails
+- **Decision:** Filter obvious non-target deals (women's/kids' apparel, TVs, geysers, kitchen/home appliances) via `NoiseFilterPolicy` even in **All**, controlled by DataStore switches in Settings (default ON). Explicit active wishlist matches **always bypass** the filter. Render product preview thumbnails via a bounded in-memory `LruCache` + downsampled `HttpURLConnection` loader (`ProductThumbnail`) with a clean category icon fallback.
+- **Why:** Keeps the feed focused on personal menswear/fashion deals with zero extra image-library dependencies or memory bloat.
+
+
 
 
 

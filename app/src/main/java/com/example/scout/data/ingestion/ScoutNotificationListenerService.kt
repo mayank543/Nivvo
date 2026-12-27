@@ -6,10 +6,13 @@ import android.service.notification.StatusBarNotification
 import com.example.scout.ScoutApplication
 import com.example.scout.domain.alerts.AlertDecision
 import com.example.scout.domain.alerts.AlertPolicy
+import com.example.scout.domain.dedup.DealFingerprinter
 import com.example.scout.domain.extraction.DealTextParser
+import com.example.scout.domain.filtering.NoiseFilterPolicy
 import com.example.scout.domain.matching.DealMatcher
 import com.example.scout.domain.model.DealIngestionOutcome
 import com.example.scout.domain.model.DealSource
+import com.example.scout.domain.model.RawDealInput
 import com.example.scout.domain.model.UserPreferences
 import com.example.scout.domain.pricing.PriceAnalyzer
 import kotlinx.coroutines.CoroutineScope
@@ -23,8 +26,8 @@ import kotlinx.coroutines.launch
  * Lightweight, privacy-conscious NotificationListenerService.
  *
  * Strictly checks the cached allowlist before reading any notification extras,
- * records privacy-safe diagnostics (never storing private chat text), runs all
- * matching/persistence off the main thread, and alerts only on worthwhile matches.
+ * skips personal noise (women's/kids'/appliances) unless it matches the active
+ * wishlist, records privacy-safe diagnostics, and alerts only on worthwhile matches.
  */
 class ScoutNotificationListenerService : NotificationListenerService() {
 
@@ -98,6 +101,32 @@ class ScoutNotificationListenerService : NotificationListenerService() {
         }
 
         serviceScope.launch {
+            val latestPrefs = appContainer.userPreferencesRepository.observe().first()
+            val wishlist = appContainer.wishlistRepository.observeAll().first()
+
+            // Pre-evaluate against active wishlist & personal noise filter before saving.
+            val now = System.currentTimeMillis()
+            val urlInfo = DealFingerprinter.extractFirstUrl(candidate.rawText)
+                ?: candidate.rawTitle?.let(DealFingerprinter::extractFirstUrl)
+            val previewDeal = RawDealInput(
+                id = "preview",
+                source = DealSource.NOTIFICATION,
+                sourcePackage = candidate.sourcePackage,
+                rawTitle = candidate.rawTitle,
+                rawText = candidate.rawText,
+                extractedUrl = urlInfo?.rawUrl,
+                normalizedUrl = urlInfo?.normalizedUrl,
+                fingerprint = "",
+                receivedAtEpochMillis = now
+            )
+            val previewParsed = DealTextParser.parse(previewDeal, now)
+            val previewEval = DealMatcher.evaluate(previewDeal, previewParsed, wishlist)
+            val noiseReason = NoiseFilterPolicy.exclusionReason(previewDeal, previewParsed, previewEval, latestPrefs)
+            if (noiseReason != null) {
+                diagnostics.record(packageName, DiagnosticStatus.IGNORED, noiseReason)
+                return@launch
+            }
+
             val outcome = appContainer.ingestRawDealUseCase(
                 source = DealSource.NOTIFICATION,
                 rawTitle = candidate.rawTitle,
@@ -119,7 +148,7 @@ class ScoutNotificationListenerService : NotificationListenerService() {
             }
 
             val deal = outcome.deal
-            val parsed = DealTextParser.parse(deal, System.currentTimeMillis())
+            val parsed = DealTextParser.parse(deal, now)
             if (parsed != null) {
                 appContainer.dealRepository.saveEnrichment(parsed)
                 val productKey = PriceAnalyzer.deriveProductKey(parsed)
@@ -129,10 +158,8 @@ class ScoutNotificationListenerService : NotificationListenerService() {
                 }
             }
 
-            val latestPrefs = appContainer.userPreferencesRepository.observe().first()
             if (!latestPrefs.alertsEnabled) return@launch
 
-            val wishlist = appContainer.wishlistRepository.observeAll().first()
             val evaluation = DealMatcher.evaluate(deal, parsed, wishlist)
             val feedback = appContainer.dealFeedbackRepository.observeAll().first()[deal.id]?.status
             val alertDecision = AlertPolicy.decide(deal.fingerprint, evaluation, feedback, latestPrefs)

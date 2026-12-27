@@ -10,5 +10,7 @@ interface UserPreferencesRepository {
     suspend fun setPackageMonitored(packageName: String, monitored: Boolean)
     suspend fun setAlertsEnabled(enabled: Boolean)
     suspend fun setAlertThreshold(threshold: AlertThreshold)
+    suspend fun setHideWomensAndKids(enabled: Boolean)
+    suspend fun setHideUnrelatedCategories(enabled: Boolean)
     suspend fun recordAlertSent(fingerprint: String)
 }

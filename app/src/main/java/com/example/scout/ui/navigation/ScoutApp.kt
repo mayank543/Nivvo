@@ -245,6 +245,12 @@ private class PreviewUserPreferencesRepository : UserPreferencesRepository {
     override suspend fun setAlertThreshold(threshold: AlertThreshold) {
         state.update { it.copy(alertThreshold = threshold) }
     }
+    override suspend fun setHideWomensAndKids(enabled: Boolean) {
+        state.update { it.copy(hideWomensAndKids = enabled) }
+    }
+    override suspend fun setHideUnrelatedCategories(enabled: Boolean) {
+        state.update { it.copy(hideUnrelatedCategories = enabled) }
+    }
     override suspend fun recordAlertSent(fingerprint: String) {
         state.update { it.copy(alertedFingerprints = (it.alertedFingerprints + fingerprint).takeLast(300)) }
     }

@@ -45,6 +45,18 @@ class SettingsViewModel(
         }
     }
 
+    fun setHideWomensAndKids(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setHideWomensAndKids(enabled)
+        }
+    }
+
+    fun setHideUnrelatedCategories(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setHideUnrelatedCategories(enabled)
+        }
+    }
+
     companion object {
         fun factory(preferencesRepository: UserPreferencesRepository): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {

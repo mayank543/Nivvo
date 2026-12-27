@@ -67,6 +67,7 @@ import com.example.scout.domain.model.ExtractionSource
 import com.example.scout.domain.model.OpportunityVerdict
 import com.example.scout.domain.model.RawDealInput
 import com.example.scout.ui.components.EmptyStateView
+import com.example.scout.ui.components.ProductThumbnail
 import com.example.scout.ui.theme.ScoutTheme
 import java.text.DateFormat
 import java.util.Date
@@ -184,7 +185,7 @@ fun HomeScreen(
             }
         }
     ) { innerPadding ->
-        if (uiState.allItems.isEmpty()) {
+        if (uiState.allItems.isEmpty() && uiState.hiddenNoiseCount == 0) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -293,8 +294,10 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            OutlinedButton(onClick = { onFilterSelected(DealFeedFilter.ALL) }) {
-                                Text(stringResource(R.string.home_show_all_button, uiState.allItems.size))
+                            if (uiState.allItems.isNotEmpty()) {
+                                OutlinedButton(onClick = { onFilterSelected(DealFeedFilter.ALL) }) {
+                                    Text(stringResource(R.string.home_show_all_button, uiState.allItems.size))
+                                }
                             }
                         }
                     }
@@ -309,6 +312,20 @@ fun HomeScreen(
                             onEnrich = { onEnrichDeal(feedItem.deal) },
                             onToggleFeedback = { status -> onToggleFeedback(feedItem, status) },
                             onDelete = { onDeleteDeal(feedItem.deal.id) }
+                        )
+                    }
+                }
+
+                if (uiState.hiddenNoiseCount > 0) {
+                    item(key = "hidden_noise_footer") {
+                        Text(
+                            text = stringResource(
+                                R.string.home_hidden_noise_note,
+                                uiState.hiddenNoiseCount
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
                         )
                     }
                 }
@@ -340,6 +357,8 @@ private fun CapturedDealCard(
     val evaluation = item.evaluation
     val openableUrl = item.openableUrl
     val linkLabel = item.linkLabel
+    var showOriginal by remember(deal.id) { mutableStateOf(false) }
+
     val timestamp = remember(deal.receivedAtEpochMillis) {
         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
             .format(Date(deal.receivedAtEpochMillis))
@@ -349,8 +368,9 @@ private fun CapturedDealCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(14.dp)
         ) {
+            // Top bar: verdict badge + source/time + delete
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -370,84 +390,110 @@ private fun CapturedDealCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(onClick = onDelete) {
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(32.dp)
+                ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_delete_outline),
-                        contentDescription = stringResource(R.string.action_delete)
+                        contentDescription = stringResource(R.string.action_delete),
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
 
-            // Clear product name first so the user instantly sees what the item is.
-            Text(
-                text = item.displayTitle,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            Spacer(modifier = Modifier.height(8.dp))
 
-            evaluation.matchedWishlistTitle?.let { wishlistName ->
-                Text(
-                    text = stringResource(R.string.home_for_wishlist_item, wishlistName),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp)
+            // Main product visual row: thumbnail + clean name + price + brand/retailer
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                ProductThumbnail(
+                    imageUrl = enrichment?.imageUrl,
+                    contentDescription = item.displayTitle,
+                    category = enrichment?.category,
+                    size = 76.dp
                 )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = item.displayTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (enrichment != null) {
+                        PriceRow(enrichment)
+                    }
+                    val subtitleParts = buildList {
+                        enrichment?.brand?.let(::add)
+                        enrichment?.retailer?.let(::add)
+                        enrichment?.category?.let(::add)
+                    }
+                    if (subtitleParts.isNotEmpty()) {
+                        Text(
+                            text = subtitleParts.joinToString(" • "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
 
-            if (evaluation.reasons.isNotEmpty()) {
-                Text(
-                    text = evaluation.explanation,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
+            // Concise wishlist match line & metadata chips
+            if (evaluation.matchedWishlistTitle != null || evaluation.reasons.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                evaluation.matchedWishlistTitle?.let { wishlistName ->
+                    Text(
+                        text = stringResource(R.string.home_for_wishlist_item, wishlistName),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (evaluation.reasons.isNotEmpty()) {
+                    Text(
+                        text = evaluation.explanation,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             if (enrichment != null) {
-                Spacer(modifier = Modifier.height(6.dp))
-                PriceRow(enrichment)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.padding(top = 6.dp)
                 ) {
-                    enrichment.brand?.let { InfoChip(it) }
-                    enrichment.category?.let { InfoChip(it) }
-                    enrichment.retailer?.let { InfoChip(it) }
                     InfoChip("${enrichment.confidence.label()} confidence")
                     if (evaluation.verdict.isRelevant && evaluation.score > 0) {
                         InfoChip("Score ${evaluation.score}")
                     }
+                    InfoChip(enrichment.provenance)
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = enrichment.provenance,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
 
-            val showRawText = !deal.rawText.trim().equals(item.displayTitle.trim(), ignoreCase = true)
-            if (showRawText) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+            if (showOriginal) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 Text(
                     text = deal.rawText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -457,7 +503,6 @@ private fun CapturedDealCard(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .weight(1f)
                             .clickable { onOpenUrl(openableUrl) }
                             .padding(vertical = 8.dp, horizontal = 2.dp)
                     ) {
@@ -477,24 +522,43 @@ private fun CapturedDealCard(
                         )
                     }
                 } else {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-
-                if (item.isEnriching) {
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .padding(end = 12.dp)
-                            .size(18.dp),
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    TextButton(onClick = onEnrich) {
+                    TextButton(onClick = { showOriginal = !showOriginal }) {
                         Text(
-                            text = stringResource(
-                                if (enrichment == null) R.string.home_enrich_action
-                                else R.string.home_refresh_details_action
+                            stringResource(
+                                if (showOriginal) R.string.home_hide_original
+                                else R.string.home_show_original
                             )
                         )
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (openableUrl != null) {
+                        TextButton(onClick = { showOriginal = !showOriginal }) {
+                            Text(
+                                stringResource(
+                                    if (showOriginal) R.string.home_hide_original
+                                    else R.string.home_show_original
+                                )
+                            )
+                        }
+                    }
+                    if (item.isEnriching) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        TextButton(onClick = onEnrich) {
+                            Text(
+                                text = stringResource(
+                                    if (enrichment == null) R.string.home_enrich_action
+                                    else R.string.home_refresh_details_action
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -502,7 +566,7 @@ private fun CapturedDealCard(
             if (evaluation.verdict.isRelevant || item.feedbackStatus != null) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(top = 4.dp)
+                    modifier = Modifier.padding(top = 2.dp)
                 ) {
                     FilterChip(
                         selected = item.feedbackStatus == DealFeedbackStatus.SAVED,
@@ -543,56 +607,56 @@ private fun BestMatchBanner(
                 else Modifier
             )
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.home_best_match_title),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                VerdictBadge(item.evaluation.verdict)
-            }
-            Text(
-                text = "${item.displayTitle}$priceText",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+            ProductThumbnail(
+                imageUrl = item.enrichment?.imageUrl,
+                contentDescription = item.displayTitle,
+                category = item.enrichment?.category,
+                size = 56.dp
             )
-            if (item.evaluation.reasons.isNotEmpty()) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.home_best_match_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    VerdictBadge(item.evaluation.verdict)
+                }
                 Text(
-                    text = item.evaluation.explanation,
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "${item.displayTitle}$priceText",
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-            if (url != null && item.linkLabel != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 2.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_open_in_new),
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.home_open_link_label, item.linkLabel!!),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
+                if (url != null && item.linkLabel != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_open_in_new),
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.home_open_link_label, item.linkLabel!!),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                 }
             }
         }
@@ -680,6 +744,8 @@ private fun InfoChip(label: String) {
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
         )
     }
@@ -718,7 +784,7 @@ private fun HomeScreenPopulatedPreview() {
         id = "1",
         source = DealSource.NOTIFICATION,
         rawTitle = "Running shorts offer",
-        rawText = "Nike Dri-FIT shorts @ ₹899 MRP ₹1,795 https://www.decathlon.in/p/running-shorts-123",
+        rawText = "LOOT!! Nike Dri-FIT Men's Running Shorts @ ₹899 MRP ₹1,795 https://www.decathlon.in/p/running-shorts-123",
         extractedUrl = "https://www.decathlon.in/p/running-shorts-123",
         normalizedUrl = "https://www.decathlon.in/p/running-shorts-123",
         fingerprint = "abc",
@@ -728,7 +794,7 @@ private fun HomeScreenPopulatedPreview() {
         dealId = "1",
         title = "Nike Dri-FIT Running Shorts",
         brand = "Nike",
-        category = "Activewear",
+        category = "Bottomwear",
         sellingPriceInr = 899.0,
         mrpInr = 1795.0,
         advertisedDiscountPercent = 50,
@@ -762,7 +828,8 @@ private fun HomeScreenPopulatedPreview() {
                         feedbackStatus = DealFeedbackStatus.SAVED,
                         isEnriching = false
                     )
-                )
+                ),
+                hiddenNoiseCount = 6
             ),
             snackbarHostState = remember { SnackbarHostState() },
             onFilterSelected = {},

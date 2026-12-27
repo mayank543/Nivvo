@@ -4,8 +4,10 @@ import com.example.scout.domain.model.DealSource
 import com.example.scout.domain.model.ExtractionConfidence
 import com.example.scout.domain.model.RawDealInput
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DealTextParserTest {
@@ -27,7 +29,32 @@ class DealTextParserTest {
         assertEquals(1795.0, product?.mrpInr ?: 0.0, 0.01)
         assertEquals(50, product?.advertisedDiscountPercent)
         assertEquals("Flipkart", product?.retailer)
+        assertEquals("Nike", product?.brand)
+        assertEquals("Bottomwear", product?.category)
         assertEquals(ExtractionConfidence.MEDIUM, product?.confidence)
+    }
+
+    @Test
+    fun parse_stripsPromoHypeAndEmojisForCleanProductTitle() {
+        val deal = RawDealInput(
+            id = "d-hype",
+            source = DealSource.NOTIFICATION,
+            rawText = "🔥 LOOT!! Flat 55% off | U.S. Polo Assn. Men Solid Polo T-shirt @ ₹799 Grab now! https://www.myntra.com/tshirt/1",
+            extractedUrl = "https://www.myntra.com/tshirt/1",
+            normalizedUrl = "https://www.myntra.com/tshirt/1",
+            fingerprint = "fp-hype",
+            receivedAtEpochMillis = 100L
+        )
+        val product = DealTextParser.parse(deal, nowEpochMillis = 200L)
+        assertNotNull(product)
+        assertEquals("U.S. Polo Assn.", product?.brand)
+        assertEquals("Topwear", product?.category)
+        assertEquals("Myntra", product?.retailer)
+        val title = product?.title.orEmpty()
+        assertTrue(title.contains("Polo T-shirt", ignoreCase = true))
+        assertFalse(title.contains("LOOT", ignoreCase = true))
+        assertFalse(title.contains("Grab now", ignoreCase = true))
+        assertFalse(title.contains("http"))
     }
 
     @Test
@@ -47,6 +74,7 @@ class DealTextParserTest {
         assertNull(product?.mrpInr)
         assertEquals(40, product?.advertisedDiscountPercent)
         assertEquals("Decathlon India", product?.retailer)
+        assertEquals("Outerwear", product?.category)
         assertEquals(ExtractionConfidence.LOW, product?.confidence)
     }
 
@@ -63,5 +91,6 @@ class DealTextParserTest {
         assertEquals(649.0, product?.sellingPriceInr ?: 0.0, 0.01)
         assertEquals(1299.0, product?.mrpInr ?: 0.0, 0.01)
         assertEquals(50, product?.advertisedDiscountPercent)
+        assertEquals("Accessories", product?.category)
     }
 }

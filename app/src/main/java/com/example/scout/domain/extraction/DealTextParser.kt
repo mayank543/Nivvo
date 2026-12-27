@@ -9,7 +9,8 @@ import kotlin.math.roundToInt
 /**
  * Deterministic parser for unstructured deal messages (Telegram, notifications, manual notes).
  *
- * Extracts only explicitly stated INR amounts, MRP, discount %, and URL retailer.
+ * Strips promotional hype ("LOOT!!", "HURRY", URLs, coupon noise) to produce a clean product title,
+ * extracts explicitly stated INR amounts, MRP, discount %, known brand, and URL retailer.
  * Leaves unknown fields null rather than guessing.
  */
 object DealTextParser {
@@ -36,6 +37,34 @@ object DealTextParser {
         option = RegexOption.IGNORE_CASE
     )
 
+    private val HYPE_PREFIX_REGEX = Regex(
+        pattern = """^(?:\s*(?:loot|mega\s+loot|deal\s+alert|flash\s+sale|price\s+drop|steal\s+deal|hot\s+deal|limited\s+time|hurry|grab\s+now|buy\s+now|apply\s+coupon|flat\s+\d{1,2}%\s*off|upto\s+\d{1,2}%\s*off|up\s+to\s+\d{1,2}%\s*off|myntra|flipkart|amazon|decathlon|ajio)\s*[:|!•\-]*\s*)+""",
+        option = RegexOption.IGNORE_CASE
+    )
+
+    private val HYPE_SUFFIX_REGEX = Regex(
+        pattern = """(?:\s*[:|•\-]*\s*(?:grab\s+now|hurry|buy\s+now|buy\s+fast|link\s*in\s*bio|limited\s+stock|limited\s+time|fast|order\s+now|check\s+link|link)\s*[!.]*)+$""",
+        option = RegexOption.IGNORE_CASE
+    )
+
+    private val TRAILING_PRICE_CLAUSE_REGEX = Regex(
+        pattern = """\s*(?:@|\bat\b|\bfor\b|\bnow\b|\bm\.?r\.?p\.?|\(\s*\d{1,2}%\s*off\s*\)).*$""",
+        option = RegexOption.IGNORE_CASE
+    )
+
+    private val LEADING_SYMBOLS_REGEX = Regex("""^[^\p{L}\p{N}]+""")
+
+    private val KNOWN_BRANDS = listOf(
+        "U.S. Polo Assn.", "Under Armour", "New Balance", "Allen Solly", "Peter England",
+        "Tommy Hilfiger", "Louis Philippe", "Van Heusen", "Marks & Spencer", "Jack & Jones",
+        "Rare Rabbit", "The Bear House", "Snitch", "Beyoung", "The Souled Store",
+        "Nike", "Adidas", "Puma", "Reebok", "Decathlon", "Kalenji", "Quechua", "Domyos",
+        "Asics", "Skechers", "HRX", "Roadster", "Levi's", "Levis", "Wrogn", "Mast & Harbour",
+        "Zara", "H&M", "Uniqlo", "Arrow", "Mufti", "Flying Machine", "Pepe Jeans",
+        "Raymond", "Woodland", "Clarks", "Birkenstock", "Crocs", "Campus", "Red Tape",
+        "Milton", "Cello", "Borosil", "Sony", "JBL", "boAt", "Noise", "Samsung", "Apple", "OnePlus"
+    )
+
     fun parse(deal: RawDealInput, nowEpochMillis: Long): ExtractedProduct? {
         val combined = listOfNotNull(deal.rawTitle, deal.rawText)
             .joinToString("\n")
@@ -57,7 +86,10 @@ object DealTextParser {
 
         val computedDiscount = explicitDiscount ?: computeDiscountPercent(sellingPrice, validMrp)
         val retailer = RetailerCatalog.retailerForUrl(deal.normalizedUrl ?: deal.extractedUrl)
-        val cleanedTitle = deriveTitle(deal.rawTitle, deal.rawText)
+            ?: detectRetailerFromText(combined)
+        val brand = detectBrand(combined)
+        val category = detectCategory(combined)
+        val cleanedTitle = cleanProductTitle(deal.rawTitle, deal.rawText)
 
         if (cleanedTitle == null && sellingPrice == null && validMrp == null && computedDiscount == null && retailer == null) {
             return null
@@ -71,6 +103,8 @@ object DealTextParser {
         return ExtractedProduct(
             dealId = deal.id,
             title = cleanedTitle,
+            brand = brand,
+            category = category,
             sellingPriceInr = sellingPrice,
             mrpInr = validMrp,
             advertisedDiscountPercent = computedDiscount,
@@ -83,6 +117,70 @@ object DealTextParser {
         )
     }
 
+    fun cleanProductTitle(rawTitle: String?, rawText: String): String? {
+        val candidates = sequenceOf(rawTitle, rawText)
+            .filterNotNull()
+            .flatMap { it.lineSequence() }
+            .map { sanitizeLine(it) }
+            .filter { it.isNotEmpty() }
+            .toList()
+
+        // Prefer a line that actually looks like a product name rather than a bare channel tag.
+        return candidates.firstOrNull { it.length >= 6 }?.take(110)
+            ?: candidates.firstOrNull()?.take(110)
+    }
+
+    private fun sanitizeLine(line: String): String {
+        var cleaned = line
+            .replace(URL_REGEX, " ")
+            .replace(MRP_REGEX, " ")
+            .replace(DISCOUNT_REGEX, " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        cleaned = cleaned.replace(LEADING_SYMBOLS_REGEX, "")
+        cleaned = cleaned.replace(HYPE_PREFIX_REGEX, "")
+        cleaned = cleaned.replace(TRAILING_PRICE_CLAUSE_REGEX, "")
+        cleaned = cleaned.replace(HYPE_SUFFIX_REGEX, "")
+        cleaned = cleaned.replace(LEADING_SYMBOLS_REGEX, "")
+        cleaned = cleaned.replace(GENERIC_INR_REGEX, " ")
+        cleaned = cleaned.replace(Regex("""\s*[|•]+\s*$"""), "")
+        cleaned = cleaned.replace(Regex("""^\s*[|•\-:]+\s*"""), "")
+        return cleaned.replace(Regex("""\s+"""), " ").trim(',', ' ', '.', '!', '|', '-', ':')
+    }
+
+    private fun detectBrand(text: String): String? =
+        KNOWN_BRANDS.firstOrNull { brand ->
+            val pattern = Regex("""(?<![\p{L}\p{N}])${Regex.escape(brand)}(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
+            pattern.containsMatchIn(text)
+        }?.let { if (it.equals("Levis", ignoreCase = true)) "Levi's" else it }
+
+    private fun detectRetailerFromText(text: String): String? {
+        val lower = text.lowercase()
+        return when {
+            lower.contains("myntra") -> "Myntra"
+            lower.contains("flipkart") -> "Flipkart"
+            lower.contains("amazon") -> "Amazon India"
+            lower.contains("decathlon") -> "Decathlon India"
+            lower.contains("ajio") -> "Ajio"
+            else -> null
+        }
+    }
+
+    private fun detectCategory(text: String): String? {
+        val lower = text.lowercase()
+        return when {
+            listOf("t-shirt", "tshirt", "tee", "polo", "shirt", "oxford", "flannel").any { containsWord(lower, it) } -> "Topwear"
+            listOf("sweatpant", "jogger", "trackpant", "track pant", "trouser", "chino", "jeans", "cargo", "short", "shorts", "lower").any { containsWord(lower, it) } -> "Bottomwear"
+            listOf("jacket", "hoodie", "sweatshirt", "blazer", "coat", "windcheater", "pullover", "overshirt").any { containsWord(lower, it) } -> "Outerwear"
+            listOf("shoe", "shoes", "sneaker", "loafer", "boot", "sandal", "slider", "slipper").any { containsWord(lower, it) } -> "Footwear"
+            listOf("bottle", "flask", "sipper", "backpack", "bag", "watch", "wallet", "belt").any { containsWord(lower, it) } -> "Accessories"
+            else -> null
+        }
+    }
+
+    private fun containsWord(text: String, word: String): Boolean =
+        Regex("""(?<![\p{L}\p{N}])${Regex.escape(word)}(?![\p{L}\p{N}])""").containsMatchIn(text)
+
     fun computeDiscountPercent(sellingPrice: Double?, mrp: Double?): Int? {
         if (sellingPrice == null || mrp == null || mrp <= 0.0 || sellingPrice <= 0.0) return null
         if (sellingPrice >= mrp) return null
@@ -94,16 +192,5 @@ object DealTextParser {
         val cleaned = raw.replace(",", "").trim()
         val value = cleaned.toDoubleOrNull() ?: return null
         return value.takeIf { it > 0.0 && it < 10_000_000.0 }
-    }
-
-    private fun deriveTitle(rawTitle: String?, rawText: String): String? {
-        val titleCandidate = rawTitle?.replace(URL_REGEX, "")?.trim()
-        if (!titleCandidate.isNullOrBlank()) return titleCandidate.take(140)
-        return rawText
-            .replace(URL_REGEX, "")
-            .replace(Regex("""\s+"""), " ")
-            .trim()
-            .takeIf { it.isNotEmpty() }
-            ?.take(140)
     }
 }
