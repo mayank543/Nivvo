@@ -120,4 +120,22 @@ class DealTextParserTest {
         assertTrue(DealTextParser.isGenericOrChannelTitle("  "))
         assertFalse(DealTextParser.isGenericOrChannelTitle("HRX Black Running Shorts"))
     }
+
+    @Test
+    fun parse_detectsGroomingCategoryAndDermatologistBrand() {
+        val deal = RawDealInput(
+            id = "d-groom",
+            source = DealSource.NOTIFICATION,
+            rawText = "Minimalist 2% Salicylic Acid Face Wash @ ₹269 MRP ₹299 https://www.myntra.com/face-wash/1",
+            extractedUrl = "https://www.myntra.com/face-wash/1",
+            normalizedUrl = "https://www.myntra.com/face-wash/1",
+            fingerprint = "fp-groom",
+            receivedAtEpochMillis = 100L
+        )
+        val product = DealTextParser.parse(deal, nowEpochMillis = 200L)
+        assertNotNull(product)
+        assertEquals("Minimalist", product?.brand)
+        assertEquals("Grooming", product?.category)
+        assertEquals(269.0, product?.sellingPriceInr ?: 0.0, 0.01)
+    }
 }

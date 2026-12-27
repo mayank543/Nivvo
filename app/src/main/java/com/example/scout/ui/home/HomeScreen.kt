@@ -415,6 +415,7 @@ private fun CapturedDealCard(
                     imageUrl = enrichment?.imageUrl,
                     contentDescription = item.displayTitle,
                     category = enrichment?.category,
+                    title = item.displayTitle,
                     size = 76.dp
                 )
                 Column(
@@ -617,6 +618,7 @@ private fun BestMatchBanner(
                 imageUrl = item.enrichment?.imageUrl,
                 contentDescription = item.displayTitle,
                 category = item.enrichment?.category,
+                title = item.displayTitle,
                 size = 56.dp
             )
             Column(

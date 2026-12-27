@@ -3,14 +3,19 @@ package com.example.scout.ui.components
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,8 +28,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.scout.R
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
@@ -35,7 +42,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Lightweight, dependency-free thumbnail loader with a bounded in-memory LRU cache,
- * downsampling, strict timeouts, and a calm category icon fallback when no image is available.
+ * downsampling, strict timeouts, and a category-specific icon badge fallback when no image is available.
  */
 @Composable
 fun ProductThumbnail(
@@ -43,7 +50,8 @@ fun ProductThumbnail(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     size: Dp = 76.dp,
-    category: String? = null
+    category: String? = null,
+    title: String? = null
 ) {
     val safeUrl = remember(imageUrl) { imageUrl?.trim()?.takeIf(::isSafeHttpUrl) }
     var bitmap by remember(safeUrl) { mutableStateOf(safeUrl?.let(ThumbnailCache::get)) }
@@ -55,11 +63,23 @@ fun ProductThumbnail(
     }
 
     val shape = RoundedCornerShape(12.dp)
+    val fallback = remember(category, title) { resolveFallbackBadge(category, title) }
+    val bgColor = if (bitmap == null && fallback.isGeneralOffer) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    val fgColor = if (bitmap == null && fallback.isGeneralOffer) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(bgColor),
         contentAlignment = Alignment.Center
     ) {
         val loaded = bitmap
@@ -71,19 +91,78 @@ fun ProductThumbnail(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            val iconRes = when (category?.lowercase()) {
-                "topwear", "bottomwear", "outerwear", "apparel", "activewear" -> R.drawable.ic_checkroom
-                else -> R.drawable.ic_link
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            ) {
+                Icon(
+                    painter = painterResource(fallback.iconRes),
+                    contentDescription = null,
+                    modifier = Modifier.size(if (size >= 68.dp) 28.dp else 24.dp),
+                    tint = fgColor
+                )
+                if (size >= 68.dp) {
+                    Text(
+                        text = fallback.label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = fgColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                modifier = Modifier.size(28.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
+
+private data class FallbackBadge(
+    @param:DrawableRes val iconRes: Int,
+    val label: String,
+    val isGeneralOffer: Boolean = false
+)
+
+private fun resolveFallbackBadge(category: String?, title: String?): FallbackBadge {
+    val cat = category?.lowercase().orEmpty()
+    val text = title?.lowercase().orEmpty()
+
+    return when {
+        cat == "grooming" || cat == "skincare" || GROOMING_FALLBACK_REGEX.containsMatchIn(text) ->
+            FallbackBadge(R.drawable.ic_cat_grooming, "Grooming")
+        cat == "footwear" || FOOTWEAR_FALLBACK_REGEX.containsMatchIn(text) ->
+            FallbackBadge(R.drawable.ic_cat_footwear, "Footwear")
+        cat == "topwear" || TOPWEAR_FALLBACK_REGEX.containsMatchIn(text) ->
+            FallbackBadge(R.drawable.ic_cat_topwear, "Topwear")
+        cat == "bottomwear" || BOTTOMWEAR_FALLBACK_REGEX.containsMatchIn(text) ->
+            FallbackBadge(R.drawable.ic_cat_bottomwear, "Bottoms")
+        cat == "outerwear" || OUTERWEAR_FALLBACK_REGEX.containsMatchIn(text) ->
+            FallbackBadge(R.drawable.ic_checkroom, "Outerwear")
+        cat == "accessories" || ACCESSORY_FALLBACK_REGEX.containsMatchIn(text) ->
+            FallbackBadge(R.drawable.ic_cat_accessory, "Accessory")
+        cat == "apparel" || cat == "activewear" || text.contains("clothing") || text.contains("apparel") ->
+            FallbackBadge(R.drawable.ic_checkroom, "Apparel")
+        else -> FallbackBadge(R.drawable.ic_cat_offer, "Offer", isGeneralOffer = true)
+    }
+}
+
+private val GROOMING_FALLBACK_REGEX = Regex(
+    """\b(face\s*wash|facewash|cleanser|moisturizer|moisturiser|sunscreen|spf|serum|toner|niacinamide|salicylic|retinol|dermat|skincare|shampoo|conditioner|body\s*wash|shower\s*gel|deodorant|deo|perfume|cologne|beard|trimmer|razor|shaving|lotion|lip\s*balm|acne|dandruff|cerave|cetaphil|minimalist)\b"""
+)
+private val FOOTWEAR_FALLBACK_REGEX = Regex(
+    """\b(shoe|shoes|sneaker|sneakers|loafer|loafers|boot|boots|sandal|sandals|slider|sliders|slipper|slippers|derby|brogue|footwear)\b"""
+)
+private val TOPWEAR_FALLBACK_REGEX = Regex(
+    """\b(t-?shirt|tshirt|tee|polo|shirt|oxford|flannel|kurta|vest)\b"""
+)
+private val BOTTOMWEAR_FALLBACK_REGEX = Regex(
+    """\b(pant|pants|trouser|trousers|chino|chinos|jeans|denim|jogger|joggers|sweatpant|sweatpants|track\s*pant|cargo|short|shorts|lower)\b"""
+)
+private val OUTERWEAR_FALLBACK_REGEX = Regex(
+    """\b(jacket|hoodie|sweatshirt|blazer|coat|suit|sweater|cardigan|windcheater|pullover|overshirt)\b"""
+)
+private val ACCESSORY_FALLBACK_REGEX = Regex(
+    """\b(watch|watches|belt|wallet|backpack|bag|sunglass|sunglasses|cap|hat|tie|cufflink)\b"""
+)
 
 private object ThumbnailCache {
     private val cache = object : LruCache<String, Bitmap>(24) {}

@@ -69,6 +69,10 @@ object DealTextParser {
         "Asics", "Skechers", "HRX", "Roadster", "Levi's", "Levis", "Wrogn", "Mast & Harbour",
         "Zara", "H&M", "Uniqlo", "Arrow", "Mufti", "Flying Machine", "Pepe Jeans",
         "Raymond", "Woodland", "Clarks", "Birkenstock", "Crocs", "Campus", "Red Tape",
+        "CeraVe", "Cetaphil", "Minimalist", "The Derma Co", "Derma Co", "Neutrogena",
+        "La Roche-Posay", "Bioderma", "Re'equil", "Reequil", "Dot & Key", "Plum",
+        "Garnier", "Nivea", "Pond's", "Ponds", "Vaseline", "Himalaya", "Mamaearth",
+        "Beardo", "Ustraa", "Bombay Shaving Company", "Gillette", "Philips", "Braun",
         "Milton", "Cello", "Borosil", "Sony", "JBL", "boAt", "Noise", "Samsung", "Apple", "OnePlus"
     )
 
@@ -212,11 +216,23 @@ object DealTextParser {
     private fun detectCategory(text: String): String? {
         val lower = text.lowercase()
         return when {
-            listOf("t-shirt", "tshirt", "tee", "polo", "shirt", "oxford", "flannel").any { containsWord(lower, it) } -> "Topwear"
-            listOf("sweatpant", "jogger", "trackpant", "track pant", "trouser", "chino", "jeans", "cargo", "short", "shorts", "lower").any { containsWord(lower, it) } -> "Bottomwear"
-            listOf("jacket", "hoodie", "sweatshirt", "blazer", "coat", "windcheater", "pullover", "overshirt").any { containsWord(lower, it) } -> "Outerwear"
-            listOf("shoe", "shoes", "sneaker", "loafer", "boot", "sandal", "slider", "slipper").any { containsWord(lower, it) } -> "Footwear"
-            listOf("bottle", "flask", "sipper", "backpack", "bag", "watch", "wallet", "belt").any { containsWord(lower, it) } -> "Accessories"
+            listOf(
+                "face wash", "facewash", "cleanser", "moisturizer", "moisturiser",
+                "sunscreen", "spf", "serum", "toner", "exfoliator", "niacinamide",
+                "salicylic", "retinol", "hyaluronic", "glycolic", "benzoyl", "azelaic",
+                "adapalene", "skincare", "skin care", "lip balm", "eye cream",
+                "face cream", "night cream", "day cream", "barrier cream", "repair cream",
+                "acne", "pimple", "dandruff", "ketoconazole", "minoxidil",
+                "shampoo", "conditioner", "hair oil", "hair serum", "hair wax", "hair clay",
+                "pomade", "body wash", "shower gel", "bath soap", "beard", "trimmer",
+                "razor", "shaving", "shave", "aftershave", "deodorant", "deo", "perfume",
+                "cologne", "edp", "edt", "fragrance", "roll on", "roll-on", "body lotion"
+            ).any { containsWord(lower, it) } -> "Grooming"
+            listOf("t-shirt", "tshirt", "tee", "polo", "shirt", "oxford", "flannel", "kurta").any { containsWord(lower, it) } -> "Topwear"
+            listOf("sweatpant", "jogger", "trackpant", "track pant", "trouser", "pant", "pants", "chino", "jeans", "denim", "cargo", "short", "shorts", "lower").any { containsWord(lower, it) } -> "Bottomwear"
+            listOf("jacket", "hoodie", "sweatshirt", "blazer", "coat", "sweater", "cardigan", "windcheater", "pullover", "overshirt").any { containsWord(lower, it) } -> "Outerwear"
+            listOf("shoe", "shoes", "sneaker", "loafer", "boot", "sandal", "slider", "slipper", "derby", "brogue").any { containsWord(lower, it) } -> "Footwear"
+            listOf("bottle", "flask", "sipper", "backpack", "bag", "watch", "wallet", "belt", "sunglass", "sunglasses", "cap", "tie").any { containsWord(lower, it) } -> "Accessories"
             else -> null
         }
     }

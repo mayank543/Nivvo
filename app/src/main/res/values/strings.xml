@@ -40,7 +40,7 @@
     <string name="home_open_link_label">Open %1$s</string>
     <string name="home_open_link_error">Could not open that link on this device.</string>
     <string name="home_show_all_button">Show all (%1$d)</string>
-    <string name="home_hidden_noise_note">%1$d unrelated promos hidden (women\'s/kids\'/appliances). Wishlist items always show.</string>
+    <string name="home_hidden_noise_note">%1$d unrelated promos hidden (showing only men\'s fashion, grooming &amp; your Wishlist).</string>
     <string name="home_show_details">Details</string>
     <string name="home_hide_details">Less</string>
     <string name="home_original_message_label">Original message</string>
@@ -157,8 +157,8 @@
     <string name="settings_preferences_section">Personal Feed Filters</string>
     <string name="settings_hide_womens_title">Hide women\'s &amp; kids\' deals</string>
     <string name="settings_hide_womens_subtitle">Hides them even in All unless added to your Wishlist.</string>
-    <string name="settings_hide_appliances_title">Hide unrelated categories</string>
-    <string name="settings_hide_appliances_subtitle">Hides TVs, geysers, kitchen &amp; home appliances unless in your Wishlist.</string>
+    <string name="settings_hide_appliances_title">Only men\'s fashion &amp; grooming</string>
+    <string name="settings_hide_appliances_subtitle">Hides food, electronics, appliances &amp; other categories unless added to your Wishlist.</string>
     <string name="settings_currency_title">Currency</string>
     <string name="settings_currency_value">INR (₹)</string>
     <string name="settings_data_section">Privacy &amp; Data</string>

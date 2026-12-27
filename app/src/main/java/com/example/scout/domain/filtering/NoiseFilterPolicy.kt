@@ -6,24 +6,37 @@ import com.example.scout.domain.model.RawDealInput
 import com.example.scout.domain.model.UserPreferences
 
 /**
- * Pure Kotlin personal-relevance guard that hides obvious non-target spam
- * (e.g. women's/kids' apparel, home appliances like TVs or geysers) even from
- * the "All" tab — UNLESS the item matches one of the user's active wishlist items.
+ * Pure Kotlin personal-relevance guard using an allowlist approach:
+ * when enabled, the feed keeps only men's/unisex clothing, footwear, fashion accessories,
+ * and men's grooming / dermatologist skincare products — hiding food, appliances, electronics,
+ * and unrelated promos without needing an endless blocklist.
+ *
+ * Active wishlist matches ALWAYS bypass this filter so explicit user preferences win.
  */
 object NoiseFilterPolicy {
 
     private val WOMENS_AND_KIDS_REGEX = Regex(
-        pattern = """\b(women|women's|womens|woman|ladies|girls?|female|maternity|saree|sari|kurti|kurta\s+set\s+for\s+women|lehenga|salwar|dupatta|palazzo|blouse|bra|lingerie|bikini|skirt|heels|lipstick|mascara|eyeliner|kajal|foundation|bangles|earrings|necklace|handbag|kids|kid's|boys?|baby|infant|toddler|newborn|diapers?|pampers|stroller|pram)\b""",
-        option = RegexOption.IGNORE_CASE
-    )
-
-    private val UNRELATED_CATEGORIES_REGEX = Regex(
-        pattern = """\b(tv|television|smart\s+tv|led\s+tv|geyser|geezer|geizer|water\s*heater|air\s+conditioner|refrigerator|fridge|washing\s+machine|dishwasher|microwave|oven|mixer|grinder|juicer|blender|induction|stove|gas\s+burner|chimney|ceiling\s+fan|cooler|air\s+purifier|vacuum\s+cleaner|iron\s+box|steam\s+iron|mattress|sofa|bedsheet|curtains?|pillow|dinner\s+set|cookware|pressure\s+cooker|non[- ]?stick|tawa|kadai|mop|broom|detergent|shampoo|baby\s+wipes|grocery|atta|rice\s+\d+\s?kg|oil\s+\d+\s?l)\b""",
+        pattern = """\b(women|women's|womens|woman|ladies|girls?|female|maternity|saree|sari|kurti|kurta\s+set\s+for\s+women|lehenga|salwar|dupatta|palazzo|blouse|bra|lingerie|bikini|skirt|heels|lipstick|mascara|eyeliner|kajal|foundation|concealer|blush|bangles|earrings|necklace|handbag|kids|kid's|boys?|baby|infant|toddler|newborn|diapers?|pampers|stroller|pram)\b""",
         option = RegexOption.IGNORE_CASE
     )
 
     private val MENS_EXPLICIT_REGEX = Regex(
-        pattern = """\b(men|men's|mens|male|boys?\s+to\s+men)\b""",
+        pattern = """\b(men|men's|mens|male)\b""",
+        option = RegexOption.IGNORE_CASE
+    )
+
+    private val ALLOWED_CLOTHING_AND_FOOTWEAR_REGEX = Regex(
+        pattern = """\b(t-?shirts?|tee|tees|polo|polos|shirts?|oxford|flannel|trousers?|pants?|chinos?|jeans?|denim|joggers?|sweatpants?|track\s*pants?|cargos?|shorts?|lower|lowers|jackets?|hoodies?|sweatshirts?|blazers?|coats?|suits?|sweaters?|cardigans?|windcheaters?|pullovers?|overshirts?|kurtas?|vests?|boxers?|briefs?|innerwear|underwear|socks?|activewear|topwear|bottomwear|outerwear|apparel|clothing|fashion|shoes?|sneakers?|loafers?|boots?|sandals?|sliders?|slippers?|footwear|derby|brogues?)\b""",
+        option = RegexOption.IGNORE_CASE
+    )
+
+    private val ALLOWED_FASHION_ACCESSORIES_REGEX = Regex(
+        pattern = """\b(watch(?:es)?|belts?|wallets?|backpacks?|sunglasses|caps?|hats?|ties?|cufflinks?|sling\s+bag|messenger\s+bag|laptop\s+bag|duffel\s+bag)\b""",
+        option = RegexOption.IGNORE_CASE
+    )
+
+    private val ALLOWED_GROOMING_AND_DERM_REGEX = Regex(
+        pattern = """\b(face\s*wash|facewash|cleansers?|moisturizers?|moisturisers?|sunscreens?|spf\s*\d*|serums?|toners?|exfoliators?|scrubs?|niacinamide|salicylic|retinol|hyaluronic|glycolic|benzoyl|azelaic|adapalene|dermat(?:ologist)?|skincare|skin\s*care|grooming|lip\s*balm|eye\s*cream|face\s*cream|night\s*cream|day\s*cream|hand\s*cream|body\s*cream|gel\s*cream|barrier\s*cream|repair\s*cream|cold\s*cream|acne|pimple|dandruff|ketoconazole|minoxidil|shampoo|conditioner|hair\s*oil|hair\s*serum|hair\s*wax|hair\s*clay|hair\s*gel|pomade|body\s*wash|shower\s*gel|bath\s*soap|cleansing\s*oil|body\s*oil|body\s*lotion|face\s*lotion|beard|trimmers?|razors?|shaving|shave|aftershave|underarm|roll[- ]?on|deodorants?|deo|perfumes?|colognes?|edp|edt|fragrances?|body\s*spray|cerave|cetaphil|minimalist|derma\s*co|neutrogena|la\s*roche[- ]?posay|bioderma|re'?equil|beardo|ustraa|bombay\s*shaving|gillette)\b""",
         option = RegexOption.IGNORE_CASE
     )
 
@@ -41,6 +54,7 @@ object NoiseFilterPolicy {
 
         val text = listOfNotNull(
             enrichment?.title,
+            enrichment?.brand,
             enrichment?.category,
             deal.rawTitle,
             deal.rawText
@@ -59,9 +73,11 @@ object NoiseFilterPolicy {
         }
 
         if (preferences.hideUnrelatedCategories) {
-            val hit = UNRELATED_CATEGORIES_REGEX.find(text)?.value
-            if (hit != null) {
-                return "Filtered: unrelated category ($hit)"
+            val isAllowed = ALLOWED_CLOTHING_AND_FOOTWEAR_REGEX.containsMatchIn(text) ||
+                ALLOWED_FASHION_ACCESSORIES_REGEX.containsMatchIn(text) ||
+                ALLOWED_GROOMING_AND_DERM_REGEX.containsMatchIn(text)
+            if (!isAllowed) {
+                return "Filtered: outside men's fashion & grooming"
             }
         }
 
