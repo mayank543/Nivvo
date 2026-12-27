@@ -10,10 +10,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -21,15 +24,20 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.scout.ScoutApplication
+import com.example.scout.data.repository.InMemoryWishlistRepository
+import com.example.scout.domain.repository.WishlistRepository
 import com.example.scout.ui.home.HomeScreen
 import com.example.scout.ui.intelligence.PriceIntelligenceScreen
 import com.example.scout.ui.settings.SettingsScreen
 import com.example.scout.ui.theme.ScoutTheme
-import com.example.scout.ui.wishlist.WishlistScreen
+import com.example.scout.ui.wishlist.WishlistRoute
+import com.example.scout.ui.wishlist.WishlistViewModel
 
 @Composable
 fun ScoutApp(
-    navController: NavHostController = rememberNavController()
+    navController: NavHostController = rememberNavController(),
+    wishlistRepository: WishlistRepository = rememberDefaultWishlistRepository()
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
@@ -78,7 +86,10 @@ fun ScoutApp(
                 )
             }
             composable(ScoutDestination.WISHLIST.route) {
-                WishlistScreen()
+                val viewModel: WishlistViewModel = viewModel(
+                    factory = WishlistViewModel.factory(wishlistRepository)
+                )
+                WishlistRoute(viewModel = viewModel)
             }
             composable(ScoutDestination.INTELLIGENCE.route) {
                 PriceIntelligenceScreen()
@@ -88,6 +99,12 @@ fun ScoutApp(
             }
         }
     }
+}
+
+@Composable
+private fun rememberDefaultWishlistRepository(): WishlistRepository {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app) { app?.appContainer?.wishlistRepository ?: InMemoryWishlistRepository() }
 }
 
 private fun navigateToTopLevel(
