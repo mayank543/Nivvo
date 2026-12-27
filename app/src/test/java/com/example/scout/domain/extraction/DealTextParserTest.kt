@@ -93,4 +93,31 @@ class DealTextParserTest {
         assertEquals(50, product?.advertisedDiscountPercent)
         assertEquals("Accessories", product?.category)
     }
+
+    @Test
+    fun parse_skipsTelegramChannelNameAndUsesBodyProductName() {
+        val deal = RawDealInput(
+            id = "d-channel",
+            source = DealSource.NOTIFICATION,
+            rawTitle = "Crazy Deals (2 new messages)",
+            rawText = "Bajaj 15L Geyser @ ₹190 https://amzn.in/d/abc123",
+            extractedUrl = "https://amzn.in/d/abc123",
+            normalizedUrl = "https://amzn.in/d/abc123",
+            fingerprint = "fp-channel",
+            receivedAtEpochMillis = 100L
+        )
+        val product = DealTextParser.parse(deal, nowEpochMillis = 200L)
+        assertNotNull(product)
+        assertEquals("Bajaj 15L Geyser", product?.title)
+        assertEquals(190.0, product?.sellingPriceInr ?: 0.0, 0.01)
+    }
+
+    @Test
+    fun isGenericOrChannelTitle_identifiesChannelAndRetailerTitles() {
+        assertTrue(DealTextParser.isGenericOrChannelTitle("Crazy Deals"))
+        assertTrue(DealTextParser.isGenericOrChannelTitle("🔥 Loot Deals India (3 messages)"))
+        assertTrue(DealTextParser.isGenericOrChannelTitle("Myntra"))
+        assertTrue(DealTextParser.isGenericOrChannelTitle("  "))
+        assertFalse(DealTextParser.isGenericOrChannelTitle("HRX Black Running Shorts"))
+    }
 }

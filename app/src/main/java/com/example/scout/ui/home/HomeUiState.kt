@@ -33,14 +33,19 @@ data class DealFeedItem(
      */
     val displayTitle: String
         get() {
-            val fromEnrichment = enrichment?.title?.trim()?.takeIf { it.isNotEmpty() }
+            val fromEnrichment = enrichment?.title?.trim()
+                ?.takeIf { it.isNotEmpty() && !DealTextParser.isGenericOrChannelTitle(it) }
             if (fromEnrichment != null) return fromEnrichment
 
-            val cleaned = DealTextParser.cleanProductTitle(deal.rawTitle, deal.rawText)
+            val cleaned = DealTextParser.cleanProductTitle(
+                rawTitle = deal.rawTitle,
+                rawText = deal.rawText,
+                preferBody = deal.source == com.example.scout.domain.model.DealSource.NOTIFICATION
+            )
             if (cleaned != null) return cleaned
 
             return DealFingerprinter.displayHost(openableUrl)?.let { "Product from $it" }
-                ?: "Untitled deal"
+                ?: "Product details unavailable"
         }
 
     val openableUrl: String?

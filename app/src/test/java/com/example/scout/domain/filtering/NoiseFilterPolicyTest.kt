@@ -27,6 +27,9 @@ class NoiseFilterPolicyTest {
     fun hidesAppliancesAndUnrelatedCategoriesWhenNotInWishlist() {
         assertNotNull(check("Samsung 43 inch Smart TV 50% off"))
         assertNotNull(check("Bajaj 15L Geyser at ₹4,999"))
+        assertNotNull(check("Crompton 3L Geezer ₹190"))
+        assertNotNull(check("Havells Geizer 10L ₹3,999"))
+        assertNotNull(check("Instant Water Heater deal ₹1,499"))
         assertNotNull(check("LG Front Load Washing Machine"))
         assertNotNull(check("Prestige Pressure Cooker 5L"))
     }

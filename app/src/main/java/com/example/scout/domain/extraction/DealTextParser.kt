@@ -1,5 +1,6 @@
 package com.example.scout.domain.extraction
 
+import com.example.scout.domain.model.DealSource
 import com.example.scout.domain.model.ExtractedProduct
 import com.example.scout.domain.model.ExtractionConfidence
 import com.example.scout.domain.model.ExtractionSource
@@ -9,9 +10,9 @@ import kotlin.math.roundToInt
 /**
  * Deterministic parser for unstructured deal messages (Telegram, notifications, manual notes).
  *
- * Strips promotional hype ("LOOT!!", "HURRY", URLs, coupon noise) to produce a clean product title,
- * extracts explicitly stated INR amounts, MRP, discount %, known brand, and URL retailer.
- * Leaves unknown fields null rather than guessing.
+ * Strips promotional hype ("LOOT!!", "HURRY", URLs, coupon noise) and skips generic
+ * Telegram channel names (e.g. "Crazy Deals") so the actual product name from the message
+ * body is surfaced. Leaves unknown fields null rather than guessing.
  */
 object DealTextParser {
 
@@ -52,6 +53,12 @@ object DealTextParser {
         option = RegexOption.IGNORE_CASE
     )
 
+    private val CHANNEL_NAME_REGEX = Regex(
+        pattern = """^(?:(?:crazy|loot|mega|hot|best|top|daily|super|flash|india|online|shopping|budget|steal|big|smart|cheap)\s+)*(?:deals?|loots?|offers?|alerts?|discounts?|coupons?|updates?|hub|zone|channel|bazaar|store|adda|world|guru|wala|india)(?:\s+(?:india|hub|zone|official|channel|daily|updates?|alerts?|24x7|24/7|club|adda|loot))*\s*(?:\([^)]*\))?$""",
+        option = RegexOption.IGNORE_CASE
+    )
+
+    private val MESSAGE_COUNT_SUFFIX_REGEX = Regex("""\s*\(\d+\s+(?:new\s+)?messages?\)\s*$""", RegexOption.IGNORE_CASE)
     private val LEADING_SYMBOLS_REGEX = Regex("""^[^\p{L}\p{N}]+""")
 
     private val KNOWN_BRANDS = listOf(
@@ -63,6 +70,10 @@ object DealTextParser {
         "Zara", "H&M", "Uniqlo", "Arrow", "Mufti", "Flying Machine", "Pepe Jeans",
         "Raymond", "Woodland", "Clarks", "Birkenstock", "Crocs", "Campus", "Red Tape",
         "Milton", "Cello", "Borosil", "Sony", "JBL", "boAt", "Noise", "Samsung", "Apple", "OnePlus"
+    )
+
+    private val KNOWN_RETAILER_NAMES = setOf(
+        "myntra", "flipkart", "amazon", "amazon india", "decathlon", "decathlon india", "ajio", "telegram"
     )
 
     fun parse(deal: RawDealInput, nowEpochMillis: Long): ExtractedProduct? {
@@ -89,7 +100,11 @@ object DealTextParser {
             ?: detectRetailerFromText(combined)
         val brand = detectBrand(combined)
         val category = detectCategory(combined)
-        val cleanedTitle = cleanProductTitle(deal.rawTitle, deal.rawText)
+        val cleanedTitle = cleanProductTitle(
+            rawTitle = deal.rawTitle,
+            rawText = deal.rawText,
+            preferBody = deal.source == DealSource.NOTIFICATION
+        )
 
         if (cleanedTitle == null && sellingPrice == null && validMrp == null && computedDiscount == null && retailer == null) {
             return null
@@ -112,27 +127,55 @@ object DealTextParser {
             canonicalUrl = deal.normalizedUrl ?: deal.extractedUrl,
             source = ExtractionSource.TEXT_HEURISTIC,
             confidence = confidence,
-            provenance = "Parsed from deal text",
+            provenance = "Deal message text",
             extractedAtEpochMillis = nowEpochMillis
         )
     }
 
-    fun cleanProductTitle(rawTitle: String?, rawText: String): String? {
-        val candidates = sequenceOf(rawTitle, rawText)
-            .filterNotNull()
-            .flatMap { it.lineSequence() }
-            .map { sanitizeLine(it) }
-            .filter { it.isNotEmpty() }
+    /**
+     * Returns true when a notification title is just a retailer or Telegram deal-channel name
+     * (e.g. "Crazy Deals", "Loot Deals India", "Myntra") rather than a product name.
+     */
+    fun isGenericOrChannelTitle(title: String?): Boolean {
+        val clean = title
+            ?.replace(MESSAGE_COUNT_SUFFIX_REGEX, "")
+            ?.replace(LEADING_SYMBOLS_REGEX, "")
+            ?.trim()
+            ?.lowercase()
+            ?: return true
+        if (clean.isEmpty()) return true
+        if (clean in KNOWN_RETAILER_NAMES) return true
+        if (CHANNEL_NAME_REGEX.matches(clean)) return true
+        return false
+    }
+
+    fun cleanProductTitle(
+        rawTitle: String?,
+        rawText: String,
+        preferBody: Boolean = false
+    ): String? {
+        val bodyLines = rawText.lineSequence()
+            .map(::sanitizeLine)
+            .filter { it.isNotEmpty() && !isGenericOrChannelTitle(it) }
             .toList()
 
-        // Prefer a line that actually looks like a product name rather than a bare channel tag.
-        return candidates.firstOrNull { it.length >= 6 }?.take(110)
-            ?: candidates.firstOrNull()?.take(110)
+        val titleLines = rawTitle
+            ?.takeUnless { isGenericOrChannelTitle(it) }
+            ?.lineSequence()
+            ?.map(::sanitizeLine)
+            ?.filter { it.isNotEmpty() && !isGenericOrChannelTitle(it) }
+            ?.toList()
+            .orEmpty()
+
+        val ordered = if (preferBody) bodyLines + titleLines else titleLines + bodyLines
+        return ordered.firstOrNull { it.length >= 6 }?.take(110)
+            ?: ordered.firstOrNull()?.take(110)
     }
 
     private fun sanitizeLine(line: String): String {
         var cleaned = line
             .replace(URL_REGEX, " ")
+            .replace(MESSAGE_COUNT_SUFFIX_REGEX, " ")
             .replace(MRP_REGEX, " ")
             .replace(DISCOUNT_REGEX, " ")
             .replace(Regex("""\s+"""), " ")

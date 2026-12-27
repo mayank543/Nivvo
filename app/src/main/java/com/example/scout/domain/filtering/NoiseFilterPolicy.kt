@@ -18,7 +18,7 @@ object NoiseFilterPolicy {
     )
 
     private val UNRELATED_CATEGORIES_REGEX = Regex(
-        pattern = """\b(tv|television|smart\s+tv|led\s+tv|geyser|water\s+heater|air\s+conditioner|refrigerator|fridge|washing\s+machine|dishwasher|microwave|oven|mixer|grinder|juicer|blender|induction|stove|gas\s+burner|chimney|ceiling\s+fan|cooler|air\s+purifier|vacuum\s+cleaner|iron\s+box|steam\s+iron|mattress|sofa|bedsheet|curtains?|pillow|dinner\s+set|cookware|pressure\s+cooker|non[- ]?stick|tawa|kadai|mop|broom|detergent|shampoo|baby\s+wipes|grocery|atta|rice\s+\d+\s?kg|oil\s+\d+\s?l)\b""",
+        pattern = """\b(tv|television|smart\s+tv|led\s+tv|geyser|geezer|geizer|water\s*heater|air\s+conditioner|refrigerator|fridge|washing\s+machine|dishwasher|microwave|oven|mixer|grinder|juicer|blender|induction|stove|gas\s+burner|chimney|ceiling\s+fan|cooler|air\s+purifier|vacuum\s+cleaner|iron\s+box|steam\s+iron|mattress|sofa|bedsheet|curtains?|pillow|dinner\s+set|cookware|pressure\s+cooker|non[- ]?stick|tawa|kadai|mop|broom|detergent|shampoo|baby\s+wipes|grocery|atta|rice\s+\d+\s?kg|oil\s+\d+\s?l)\b""",
         option = RegexOption.IGNORE_CASE
     )
 

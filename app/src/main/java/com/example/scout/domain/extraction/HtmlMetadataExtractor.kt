@@ -4,11 +4,13 @@ import com.example.scout.domain.dedup.DealFingerprinter
 import com.example.scout.domain.model.ExtractedProduct
 import com.example.scout.domain.model.ExtractionConfidence
 import com.example.scout.domain.model.ExtractionSource
+import java.net.URI
 
 /**
  * Extracts structured product facts from raw HTML following Scout's preferred order:
  * 1. JSON-LD (schema.org/Product)
- * 2. Open Graph / product meta tags
+ * 2. Open Graph / Twitter Card / product meta tags
+ * 3. Cleaned HTML <title> tag as a final title-only fallback
  */
 object HtmlMetadataExtractor {
 
@@ -22,8 +24,18 @@ object HtmlMetadataExtractor {
         option = RegexOption.IGNORE_CASE
     )
 
+    private val HTML_TITLE_REGEX = Regex(
+        pattern = """<title\b[^>]*>(.*?)</title>""",
+        options = setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+    )
+
     private val ATTR_REGEX = Regex(
         pattern = """([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"""
+    )
+
+    private val TITLE_SITE_SUFFIX_REGEX = Regex(
+        pattern = """\s*[|:–-]\s*(?:buy\s+.*online|amazon\.in|flipkart\.com|myntra|decathlon\s*india?|ajio).*$""",
+        option = RegexOption.IGNORE_CASE
     )
 
     fun extract(
@@ -40,7 +52,7 @@ object HtmlMetadataExtractor {
             jsonLdProduct != null && openGraphProduct != null -> merge(jsonLdProduct, openGraphProduct)
             jsonLdProduct != null -> jsonLdProduct
             openGraphProduct != null -> openGraphProduct
-            else -> null
+            else -> extractFromHtmlTitle(dealId, html, normalizedPageUrl, nowEpochMillis)
         }
     }
 
@@ -60,7 +72,7 @@ object HtmlMetadataExtractor {
             val brand = extractBrand(productMap["brand"])
             val category = asCleanString(productMap["category"])
             val description = asCleanString(productMap["description"])
-            val imageUrl = extractImageUrl(productMap["image"])
+            val imageUrl = extractImageUrl(productMap["image"], pageUrl)
             val rawUrl = asCleanString(productMap["url"]) ?: pageUrl
             val canonicalUrl = DealFingerprinter.normalizeUrl(rawUrl) ?: pageUrl
 
@@ -127,10 +139,10 @@ object HtmlMetadataExtractor {
         else -> null
     }
 
-    private fun extractImageUrl(raw: Any?): String? = when (raw) {
-        is String -> asCleanHttpUrl(raw)
-        is List<*> -> raw.firstNotNullOfOrNull { extractImageUrl(it) }
-        is Map<*, *> -> asCleanHttpUrl(raw["url"] as? String)
+    private fun extractImageUrl(raw: Any?, pageUrl: String): String? = when (raw) {
+        is String -> asCleanHttpUrl(raw, pageUrl)
+        is List<*> -> raw.firstNotNullOfOrNull { extractImageUrl(it, pageUrl) }
+        is Map<*, *> -> asCleanHttpUrl(raw["url"] as? String, pageUrl)
         else -> null
     }
 
@@ -186,9 +198,18 @@ object HtmlMetadataExtractor {
             }
         }
 
-        val title = tags["og:title"]
-        val description = tags["og:description"]
-        val imageUrl = asCleanHttpUrl(tags["og:image"])
+        val title = (tags["og:title"] ?: tags["twitter:title"])
+            ?.replace(TITLE_SITE_SUFFIX_REGEX, "")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        val description = tags["og:description"] ?: tags["twitter:description"] ?: tags["description"]
+        val imageUrl = listOf(
+            tags["og:image:secure_url"],
+            tags["og:image"],
+            tags["og:image:url"],
+            tags["twitter:image"],
+            tags["twitter:image:src"]
+        ).firstNotNullOfOrNull { asCleanHttpUrl(it, pageUrl) }
         val brand = tags["product:brand"] ?: tags["og:brand"]
         val canonicalUrl = tags["og:url"]?.let { DealFingerprinter.normalizeUrl(it) } ?: pageUrl
 
@@ -199,7 +220,7 @@ object HtmlMetadataExtractor {
             null
         }
 
-        if (title == null && sellingPrice == null) return null
+        if (title == null && sellingPrice == null && imageUrl == null) return null
 
         val confidence = if (title != null && sellingPrice != null) {
             ExtractionConfidence.MEDIUM
@@ -219,6 +240,32 @@ object HtmlMetadataExtractor {
             source = ExtractionSource.OPEN_GRAPH,
             confidence = confidence,
             provenance = "Open Graph metadata",
+            extractedAtEpochMillis = nowEpochMillis
+        )
+    }
+
+    private fun extractFromHtmlTitle(
+        dealId: String,
+        html: String,
+        pageUrl: String,
+        nowEpochMillis: Long
+    ): ExtractedProduct? {
+        val rawTitle = HTML_TITLE_REGEX.find(html)?.groupValues?.get(1) ?: return null
+        val cleaned = unescapeHtml(rawTitle)
+            .replace(Regex("""\s+"""), " ")
+            .replace(TITLE_SITE_SUFFIX_REGEX, "")
+            .trim()
+            .takeIf { it.length >= 4 && !DealTextParser.isGenericOrChannelTitle(it) }
+            ?: return null
+
+        return ExtractedProduct(
+            dealId = dealId,
+            title = cleaned.take(120),
+            retailer = RetailerCatalog.retailerForUrl(pageUrl),
+            canonicalUrl = pageUrl,
+            source = ExtractionSource.OPEN_GRAPH,
+            confidence = ExtractionConfidence.LOW,
+            provenance = "Webpage title",
             extractedAtEpochMillis = nowEpochMillis
         )
     }
@@ -266,9 +313,17 @@ object HtmlMetadataExtractor {
     private fun asCleanString(value: Any?): String? =
         (value as? String)?.let(::unescapeHtml)?.trim()?.takeIf { it.isNotEmpty() }
 
-    private fun asCleanHttpUrl(value: String?): String? {
+    private fun asCleanHttpUrl(value: String?, pageUrl: String): String? {
         val cleaned = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        return DealFingerprinter.normalizeUrl(cleaned)
+        val resolved = runCatching {
+            when {
+                cleaned.startsWith("//") -> "https:$cleaned"
+                cleaned.startsWith("http://", ignoreCase = true) ||
+                    cleaned.startsWith("https://", ignoreCase = true) -> cleaned
+                else -> URI(pageUrl).resolve(cleaned).toString()
+            }
+        }.getOrNull() ?: return null
+        return DealFingerprinter.normalizeUrl(resolved)
     }
 
     private fun parsePositiveDouble(value: Any?): Double? {

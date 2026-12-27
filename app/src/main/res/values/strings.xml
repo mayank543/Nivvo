@@ -25,7 +25,7 @@
     <string name="home_deal_saved">Deal captured</string>
     <string name="home_deal_duplicate">Already captured (duplicate skipped)</string>
     <string name="home_deal_empty">Nothing to capture in that share</string>
-    <string name="home_enrich_action">Extract details</string>
+    <string name="home_enrich_action">Extract</string>
     <string name="home_refresh_details_action">Refresh</string>
     <string name="home_enrich_saved">Product details updated</string>
     <string name="home_filter_all">All (%1$d)</string>
@@ -41,6 +41,9 @@
     <string name="home_open_link_error">Could not open that link on this device.</string>
     <string name="home_show_all_button">Show all (%1$d)</string>
     <string name="home_hidden_noise_note">%1$d unrelated promos hidden (women\'s/kids\'/appliances). Wishlist items always show.</string>
+    <string name="home_show_details">Details</string>
+    <string name="home_hide_details">Less</string>
+    <string name="home_original_message_label">Original message</string>
     <string name="home_show_original">Show original text</string>
     <string name="home_hide_original">Hide original text</string>
     <string name="home_best_match_title">Best match right now</string>

@@ -104,4 +104,61 @@ class HtmlMetadataExtractorTest {
     fun extract_emptyHtml_returnsNull() {
         assertNull(HtmlMetadataExtractor.extract("d4", "<html><body>Hello</body></html>", "https://example.com", 100L))
     }
+
+    @Test
+    fun extract_twitterImageAndSecureOgImageAndRelativeResolution() {
+        val html = """
+            <html><head>
+            <meta property="og:title" content="Roadster Men Solid Shirt">
+            <meta property="og:image:secure_url" content="//assets.myntassets.com/shirt-1.jpg">
+            <meta name="twitter:image" content="/images/fallback.jpg">
+            </head></html>
+        """.trimIndent()
+
+        val product = HtmlMetadataExtractor.extract(
+            dealId = "d5",
+            html = html,
+            pageUrl = "https://www.myntra.com/shirts/roadster/123",
+            nowEpochMillis = 600L
+        )
+        assertNotNull(product)
+        assertEquals("https://assets.myntassets.com/shirt-1.jpg", product?.imageUrl)
+
+        val relativeHtml = """
+            <html><head>
+            <meta name="twitter:title" content="Puma Casual Tee">
+            <meta name="twitter:image:src" content="/media/puma-tee.jpg">
+            </head></html>
+        """.trimIndent()
+        val relativeProduct = HtmlMetadataExtractor.extract(
+            dealId = "d6",
+            html = relativeHtml,
+            pageUrl = "https://www.decathlon.in/p/puma-tee",
+            nowEpochMillis = 600L
+        )
+        assertNotNull(relativeProduct)
+        assertEquals("Puma Casual Tee", relativeProduct?.title)
+        assertEquals("https://www.decathlon.in/media/puma-tee.jpg", relativeProduct?.imageUrl)
+    }
+
+    @Test
+    fun extract_htmlTitleFallbackStripsRetailerSuffix() {
+        val html = """
+            <html><head>
+            <title>Adidas Men's Running Shorts | Amazon.in</title>
+            </head></html>
+        """.trimIndent()
+
+        val product = HtmlMetadataExtractor.extract(
+            dealId = "d7",
+            html = html,
+            pageUrl = "https://www.amazon.in/dp/B0999",
+            nowEpochMillis = 700L
+        )
+        assertNotNull(product)
+        assertEquals("Adidas Men's Running Shorts", product?.title)
+        assertEquals(ExtractionSource.OPEN_GRAPH, product?.source)
+        assertEquals("Webpage title", product?.provenance)
+        assertEquals(ExtractionConfidence.LOW, product?.confidence)
+    }
 }
