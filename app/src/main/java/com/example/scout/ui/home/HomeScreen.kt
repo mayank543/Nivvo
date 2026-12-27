@@ -2,6 +2,7 @@ package com.example.scout.ui.home
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -54,10 +55,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.scout.R
 import com.example.scout.domain.extraction.PlatformSale
@@ -74,8 +77,8 @@ import com.example.scout.domain.model.RawDealInput
 import com.example.scout.ui.components.EmptyStateView
 import com.example.scout.ui.components.ProductThumbnail
 import com.example.scout.ui.theme.ScoutTheme
-import java.text.DateFormat
-import java.util.Date
+import java.text.NumberFormat
+import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -289,12 +292,14 @@ fun HomeScreen(
                         )
                     }
                 }
-                uiState.bestBuyNow?.let { topPick ->
-                    item(key = "best_match_banner") {
-                        BestMatchBanner(
-                            item = topPick,
-                            onOpenUrl = onOpenUrl
-                        )
+                if (visible.size > 1) {
+                    uiState.bestBuyNow?.let { topPick ->
+                        item(key = "best_match_banner") {
+                            BestMatchBanner(
+                                item = topPick,
+                                onOpenUrl = onOpenUrl
+                            )
+                        }
                     }
                 }
                 if (visible.isEmpty()) {
@@ -375,174 +380,252 @@ private fun CapturedDealCard(
     val linkLabel = item.linkLabel
     var showDetails by remember(deal.id) { mutableStateOf(false) }
 
-    val timestamp = remember(deal.receivedAtEpochMillis) {
-        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-            .format(Date(deal.receivedAtEpochMillis))
+    val nowMillis = remember(deal.receivedAtEpochMillis) { System.currentTimeMillis() }
+    val relativeTime = remember(deal.receivedAtEpochMillis, nowMillis) {
+        formatRelativeAgo(deal.receivedAtEpochMillis, nowMillis)
     }
     val sourceLabel = enrichment?.retailer ?: deal.source.label()
+    val wishlistLabel = evaluation.matchedWishlistTitle?.let {
+        stringResource(R.string.home_for_wishlist_item, it)
+    }
+    val statusLabel = item.feedbackStatus?.let {
+        when (it) {
+            DealFeedbackStatus.SAVED -> stringResource(R.string.feedback_saved)
+            DealFeedbackStatus.PURCHASED -> stringResource(R.string.feedback_purchased)
+            DealFeedbackStatus.DISMISSED -> stringResource(R.string.feedback_dismissed)
+        }
+    }
+    val contextParts = buildList {
+        wishlistLabel?.let(::add)
+        if (wishlistLabel == null) {
+            enrichment?.category?.let(::add)
+        }
+        statusLabel?.let(::add)
+    }
 
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-        ) {
-            // Top bar: verdict badge + retailer/source & time + delete
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Card body with symmetrical padding and crisp visual hierarchy
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 12.dp, top = 13.dp, bottom = 14.dp)
             ) {
+                // Header row: refined verdict pill + retailer · recency + quiet delete button
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    VerdictBadge(evaluation.verdict)
-                    Text(
-                        text = "$sourceLabel • $timestamp",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_delete_outline),
-                        contentDescription = stringResource(R.string.action_delete),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Main product visual row: thumbnail + clean name + price + single compact context line
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                ProductThumbnail(
-                    imageUrl = enrichment?.imageUrl,
-                    contentDescription = item.displayTitle,
-                    category = enrichment?.category,
-                    title = item.displayTitle,
-                    size = 76.dp
-                )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Text(
-                        text = item.displayTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (enrichment != null) {
-                        PriceRow(enrichment)
-                    }
-                    val wishlistLabel = evaluation.matchedWishlistTitle?.let {
-                        stringResource(R.string.home_for_wishlist_item, it)
-                    }
-                    val statusLabel = item.feedbackStatus?.let {
-                        when (it) {
-                            DealFeedbackStatus.SAVED -> stringResource(R.string.feedback_saved)
-                            DealFeedbackStatus.PURCHASED -> stringResource(R.string.feedback_purchased)
-                            DealFeedbackStatus.DISMISSED -> stringResource(R.string.feedback_dismissed)
-                        }
-                    }
-                    val compactMeta = buildList {
-                        enrichment?.brand?.let(::add)
-                        if (wishlistLabel != null) {
-                            add(wishlistLabel)
-                        } else {
-                            enrichment?.category?.let(::add)
-                        }
-                        statusLabel?.let(::add)
-                    }
-                    if (compactMeta.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        VerdictBadge(evaluation.verdict)
                         Text(
-                            text = compactMeta.joinToString(" • "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (wishlistLabel != null) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                            text = "$sourceLabel · $relativeTime",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Normal,
+                                letterSpacing = 0.1.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                }
-            }
-
-            if (showDetails) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (evaluation.reasons.isNotEmpty()) {
-                        Text(
-                            text = evaluation.explanation,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_delete_outline),
+                            contentDescription = stringResource(R.string.action_delete),
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                         )
                     }
-                    if (enrichment != null) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            InfoChip("${enrichment.confidence.label()} confidence")
-                            if (evaluation.verdict.isRelevant && evaluation.score > 0) {
-                                InfoChip("Score ${evaluation.score}")
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Product row: framed 86dp thumbnail + top-aligned title & bottom-aligned price
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    ProductThumbnail(
+                        imageUrl = enrichment?.imageUrl,
+                        contentDescription = item.displayTitle,
+                        category = enrichment?.category,
+                        title = item.displayTitle,
+                        size = 86.dp
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 86.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            val brand = enrichment?.brand?.trim()?.takeIf { it.isNotEmpty() }
+                            val cardTitle = remember(item.displayTitle, brand) {
+                                if (brand != null && item.displayTitle.startsWith(brand, ignoreCase = true)) {
+                                    item.displayTitle.removePrefix(item.displayTitle.take(brand.length))
+                                        .trimStart(' ', '-', ':', '|', '·', '•')
+                                        .takeIf { it.length >= 3 }
+                                        ?: item.displayTitle
+                                } else {
+                                    item.displayTitle
+                                }
                             }
-                            InfoChip(enrichment.provenance)
+                            if (brand != null) {
+                                Text(
+                                    text = brand.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.8.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = cardTitle,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 15.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 20.sp,
+                                    letterSpacing = (-0.2).sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.padding(top = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            if (enrichment != null) {
+                                PriceRow(enrichment)
+                            }
+                            if (contextParts.isNotEmpty()) {
+                                Text(
+                                    text = contextParts.joinToString(" · "),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        letterSpacing = 0.1.sp
+                                    ),
+                                    color = if (wishlistLabel != null) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
-                    Text(
-                        text = stringResource(R.string.home_original_message_label),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = deal.rawText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (evaluation.verdict.isRelevant || item.feedbackStatus != null) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(top = 2.dp)
+                }
+
+                // Expandable metadata / original message / feedback drawer
+                if (showDetails) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 4.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            FilterChip(
-                                selected = item.feedbackStatus == DealFeedbackStatus.SAVED,
-                                onClick = { onToggleFeedback(DealFeedbackStatus.SAVED) },
-                                label = { Text(stringResource(R.string.feedback_saved)) }
-                            )
-                            FilterChip(
-                                selected = item.feedbackStatus == DealFeedbackStatus.PURCHASED,
-                                onClick = { onToggleFeedback(DealFeedbackStatus.PURCHASED) },
-                                label = { Text(stringResource(R.string.feedback_purchased)) }
-                            )
-                            FilterChip(
-                                selected = item.feedbackStatus == DealFeedbackStatus.DISMISSED,
-                                onClick = { onToggleFeedback(DealFeedbackStatus.DISMISSED) },
-                                label = { Text(stringResource(R.string.feedback_dismissed)) }
-                            )
+                            if (evaluation.reasons.isNotEmpty()) {
+                                Text(
+                                    text = evaluation.explanation,
+                                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            if (enrichment != null) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    InfoChip("${enrichment.confidence.label()} confidence")
+                                    if (evaluation.verdict.isRelevant && evaluation.score > 0) {
+                                        InfoChip("Score ${evaluation.score}")
+                                    }
+                                    InfoChip(enrichment.provenance)
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = stringResource(R.string.home_original_message_label),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.3.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = deal.rawText,
+                                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (evaluation.verdict.isRelevant || item.feedbackStatus != null) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = item.feedbackStatus == DealFeedbackStatus.SAVED,
+                                        onClick = { onToggleFeedback(DealFeedbackStatus.SAVED) },
+                                        label = { Text(stringResource(R.string.feedback_saved)) }
+                                    )
+                                    FilterChip(
+                                        selected = item.feedbackStatus == DealFeedbackStatus.PURCHASED,
+                                        onClick = { onToggleFeedback(DealFeedbackStatus.PURCHASED) },
+                                        label = { Text(stringResource(R.string.feedback_purchased)) }
+                                    )
+                                    FilterChip(
+                                        selected = item.feedbackStatus == DealFeedbackStatus.DISMISSED,
+                                        onClick = { onToggleFeedback(DealFeedbackStatus.DISMISSED) },
+                                        label = { Text(stringResource(R.string.feedback_dismissed)) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            // Whisper-thin divider + balanced footer action bar
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            )
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 46.dp)
+                    .padding(start = 16.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -552,21 +635,25 @@ private fun CapturedDealCard(
                         modifier = Modifier
                             .weight(1f, fill = false)
                             .clickable { onOpenUrl(openableUrl) }
-                            .padding(vertical = 8.dp, horizontal = 2.dp)
+                            .padding(vertical = 10.dp, horizontal = 2.dp)
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_open_in_new),
-                            contentDescription = stringResource(R.string.home_open_link_action),
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = stringResource(R.string.home_open_link_label, linkLabel),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.sp
+                            ),
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Icon(
+                            painter = painterResource(R.drawable.ic_open_in_new),
+                            contentDescription = stringResource(R.string.home_open_link_action),
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                 } else {
@@ -577,26 +664,45 @@ private fun CapturedDealCard(
                     if (item.isEnriching) {
                         CircularProgressIndicator(
                             modifier = Modifier
-                                .padding(horizontal = 12.dp)
-                                .size(18.dp),
+                                .padding(horizontal = 14.dp)
+                                .size(16.dp),
                             strokeWidth = 2.dp
                         )
                     } else {
-                        TextButton(onClick = onEnrich) {
+                        TextButton(
+                            onClick = onEnrich,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
                             Text(
                                 text = stringResource(
                                     if (enrichment == null) R.string.home_enrich_action
                                     else R.string.home_refresh_details_action
-                                )
+                                ),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    letterSpacing = 0.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-                    TextButton(onClick = { showDetails = !showDetails }) {
+                    TextButton(
+                        onClick = { showDetails = !showDetails },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        val label = stringResource(
+                            if (showDetails) R.string.home_hide_details
+                            else R.string.home_show_details
+                        )
                         Text(
-                            stringResource(
-                                if (showDetails) R.string.home_hide_details
-                                else R.string.home_show_details
-                            )
+                            text = if (showDetails) "$label ▴" else "$label ▾",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -610,12 +716,13 @@ private fun BestMatchBanner(
     item: DealFeedItem,
     onOpenUrl: (String) -> Unit
 ) {
-    val priceText = item.enrichment?.sellingPriceInr?.let { " • ${formatInr(it)}" }.orEmpty()
+    val priceText = item.enrichment?.sellingPriceInr?.let { formatInr(it) }
     val url = item.openableUrl
 
     Surface(
-        color = MaterialTheme.colorScheme.primaryContainer,
-        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
         modifier = Modifier
             .fillMaxWidth()
             .then(
@@ -639,40 +746,66 @@ private fun BestMatchBanner(
             )
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = stringResource(R.string.home_best_match_title),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        text = stringResource(R.string.home_best_match_title).uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.7.sp
+                        ),
+                        color = MaterialTheme.colorScheme.primary
                     )
                     VerdictBadge(item.evaluation.verdict)
                 }
                 Text(
-                    text = "${item.displayTitle}$priceText",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = item.displayTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 19.sp,
+                        letterSpacing = (-0.15).sp
+                    ),
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (url != null && item.linkLabel != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_open_in_new),
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (priceText != null) {
                         Text(
-                            text = stringResource(R.string.home_open_link_label, item.linkLabel!!),
-                            style = MaterialTheme.typography.labelSmall,
+                            text = priceText,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
+                    }
+                    if (url != null && item.linkLabel != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(R.string.home_open_link_label, item.linkLabel!!),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Icon(
+                                painter = painterResource(R.drawable.ic_open_in_new),
+                                contentDescription = null,
+                                modifier = Modifier.size(12.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             }
@@ -695,25 +828,29 @@ private fun VerdictBadge(verdict: OpportunityVerdict) {
         )
         OpportunityVerdict.KEEP_WATCHING -> Triple(
             R.string.verdict_keep_watching,
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer
+            MaterialTheme.colorScheme.surfaceContainerHighest,
+            MaterialTheme.colorScheme.onSurfaceVariant
         )
         OpportunityVerdict.NOT_RELEVANT -> Triple(
             R.string.verdict_not_relevant,
-            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.surfaceContainerHigh,
             MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 
     Surface(
         color = bgColor,
-        shape = MaterialTheme.shapes.small
+        shape = CircleShape
     ) {
         Text(
             text = stringResource(labelRes),
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.2.sp
+            ),
             color = contentColor,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
         )
     }
 }
@@ -725,28 +862,49 @@ private fun PriceRow(product: ExtractedProduct) {
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         product.sellingPriceInr?.let { price ->
             Text(
                 text = formatInr(price),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 22.sp,
+                    letterSpacing = (-0.3).sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
         product.mrpInr?.let { mrp ->
             Text(
                 text = formatInr(mrp),
-                style = MaterialTheme.typography.bodySmall.copy(textDecoration = TextDecoration.LineThrough),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 12.5.sp,
+                    textDecoration = TextDecoration.LineThrough,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
             )
         }
         product.advertisedDiscountPercent?.let { discount ->
-            Text(
-                text = "$discount% off",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.tertiary
-            )
+            Surface(
+                color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(6.dp)
+            ) {
+                Text(
+                    text = "$discount% off",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.1.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
         }
     }
 }
@@ -754,12 +912,15 @@ private fun PriceRow(product: ExtractedProduct) {
 @Composable
 private fun InfoChip(label: String) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = MaterialTheme.shapes.small
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(8.dp)
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -768,9 +929,18 @@ private fun InfoChip(label: String) {
     }
 }
 
+private val INDIAN_LOCALE: Locale = Locale.Builder().setLanguage("en").setRegion("IN").build()
+
 private fun formatInr(amount: Double): String {
+    val formatter = NumberFormat.getNumberInstance(INDIAN_LOCALE)
     val rounded = amount.roundToInt()
-    return if (amount == rounded.toDouble()) "₹$rounded" else "₹%.2f".format(amount)
+    return if (amount == rounded.toDouble()) {
+        "₹${formatter.format(rounded)}"
+    } else {
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        "₹${formatter.format(amount)}"
+    }
 }
 
 private fun formatRelativeAgo(timestampMillis: Long, nowMillis: Long): String {
@@ -992,6 +1162,7 @@ private fun ExtractionConfidence.label(): String = when (this) {
 @Preview(showBackground = true)
 @Composable
 private fun HomeScreenPopulatedPreview() {
+    val now = System.currentTimeMillis()
     val deal = RawDealInput(
         id = "1",
         source = DealSource.NOTIFICATION,
@@ -1000,7 +1171,7 @@ private fun HomeScreenPopulatedPreview() {
         extractedUrl = "https://www.decathlon.in/p/running-shorts-123",
         normalizedUrl = "https://www.decathlon.in/p/running-shorts-123",
         fingerprint = "abc",
-        receivedAtEpochMillis = 1_766_820_000_000L
+        receivedAtEpochMillis = now - 18 * 60_000L
     )
     val enrichment = ExtractedProduct(
         dealId = "1",
@@ -1015,7 +1186,7 @@ private fun HomeScreenPopulatedPreview() {
         source = ExtractionSource.JSON_LD,
         confidence = ExtractionConfidence.HIGH,
         provenance = "JSON-LD product schema",
-        extractedAtEpochMillis = 1_766_820_100_000L
+        extractedAtEpochMillis = now - 17 * 60_000L
     )
     val evaluation = DealEvaluation(
         dealId = "1",
@@ -1028,6 +1199,39 @@ private fun HomeScreenPopulatedPreview() {
             "Within budget (₹899)",
             "50% off meets 30% target"
         )
+    )
+    val secondDeal = RawDealInput(
+        id = "2",
+        source = DealSource.NOTIFICATION,
+        rawTitle = "Minimalist face wash",
+        rawText = "Minimalist 2% Salicylic Acid Face Wash 100ml @ ₹269 MRP ₹299 https://www.myntra.com/face-wash/1",
+        extractedUrl = "https://www.myntra.com/face-wash/1",
+        normalizedUrl = "https://www.myntra.com/face-wash/1",
+        fingerprint = "def",
+        receivedAtEpochMillis = now - 2 * 3_600_000L
+    )
+    val secondEnrichment = ExtractedProduct(
+        dealId = "2",
+        title = "Minimalist 2% Salicylic Acid Face Wash",
+        brand = "Minimalist",
+        category = "Grooming",
+        sellingPriceInr = 269.0,
+        mrpInr = 299.0,
+        advertisedDiscountPercent = 10,
+        retailer = "Myntra",
+        canonicalUrl = "https://www.myntra.com/face-wash/1",
+        source = ExtractionSource.OPEN_GRAPH,
+        confidence = ExtractionConfidence.MEDIUM,
+        provenance = "Open Graph metadata",
+        extractedAtEpochMillis = now - 2 * 3_600_000L
+    )
+    val secondEval = DealEvaluation(
+        dealId = "2",
+        verdict = OpportunityVerdict.WORTH_CONSIDERING,
+        matchedWishlistItemId = "w2",
+        matchedWishlistTitle = "Face Wash",
+        score = 78,
+        reasons = listOf("Matches grooming wishlist", "Within budget (₹269)")
     )
     ScoutTheme(dynamicColor = false) {
         HomeScreen(
@@ -1043,7 +1247,7 @@ private fun HomeScreenPopulatedPreview() {
                         timeWindow = "Ends midnight",
                         url = "https://www.amazon.in/kurtas",
                         linkHost = "amazon.in",
-                        lastSeenEpochMillis = System.currentTimeMillis() - 12 * 60_000L,
+                        lastSeenEpochMillis = now - 12 * 60_000L,
                         updateCount = 3,
                         sourceDealIds = listOf("s1")
                     ),
@@ -1057,7 +1261,7 @@ private fun HomeScreenPopulatedPreview() {
                         timeWindow = "Today only",
                         url = "https://fkrt.it/sale",
                         linkHost = "fkrt.it",
-                        lastSeenEpochMillis = System.currentTimeMillis() - 2 * 3_600_000L,
+                        lastSeenEpochMillis = now - 2 * 3_600_000L,
                         updateCount = 1,
                         sourceDealIds = listOf("s2")
                     )
@@ -1068,6 +1272,13 @@ private fun HomeScreenPopulatedPreview() {
                         enrichment = enrichment,
                         evaluation = evaluation,
                         feedbackStatus = DealFeedbackStatus.SAVED,
+                        isEnriching = false
+                    ),
+                    DealFeedItem(
+                        deal = secondDeal,
+                        enrichment = secondEnrichment,
+                        evaluation = secondEval,
+                        feedbackStatus = null,
                         isEnriching = false
                     )
                 ),

@@ -4,8 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,24 +64,28 @@ fun ProductThumbnail(
         }
     }
 
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(14.dp)
     val fallback = remember(category, title) { resolveFallbackBadge(category, title) }
     val bgColor = if (bitmap == null && fallback.isGeneralOffer) {
         MaterialTheme.colorScheme.secondaryContainer
     } else {
-        MaterialTheme.colorScheme.surfaceVariant
+        MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val fgColor = if (bitmap == null && fallback.isGeneralOffer) {
         MaterialTheme.colorScheme.onSecondaryContainer
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
     }
 
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(bgColor),
+            .background(bgColor)
+            .border(
+                BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                shape
+            ),
         contentAlignment = Alignment.Center
     ) {
         val loaded = bitmap
@@ -93,19 +99,22 @@ fun ProductThumbnail(
         } else {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
                 modifier = Modifier.padding(horizontal = 4.dp)
             ) {
                 Icon(
                     painter = painterResource(fallback.iconRes),
                     contentDescription = null,
-                    modifier = Modifier.size(if (size >= 68.dp) 28.dp else 24.dp),
+                    modifier = Modifier.size(if (size >= 68.dp) 26.dp else 22.dp),
                     tint = fgColor
                 )
                 if (size >= 68.dp) {
                     Text(
                         text = fallback.label,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            letterSpacing = 0.2.sp
+                        ),
                         color = fgColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
