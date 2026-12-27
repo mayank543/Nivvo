@@ -883,17 +883,41 @@ private fun LiveSaleCard(
                 }
             }
 
-            if (sale.discountLabel != null) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primary,
-                    shape = RoundedCornerShape(6.dp)
+            if (sale.discountLabel != null || sale.targetCategory != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(end = 6.dp)
                 ) {
-                    Text(
-                        text = sale.discountLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                    )
+                    if (sale.discountLabel != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = sale.discountLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    if (sale.targetCategory != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = sale.targetCategory,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1010,14 +1034,15 @@ private fun HomeScreenPopulatedPreview() {
             uiState = HomeUiState(
                 liveSales = listOf(
                     PlatformSale(
-                        id = "platform:myntra",
-                        platform = "Myntra",
-                        headline = "End of Reason Sale",
-                        discountPercent = 75,
-                        discountLabel = "Up to 75% off",
+                        id = "platform:amazon",
+                        platform = "Amazon India",
+                        headline = "Live sale",
+                        discountPercent = 92,
+                        discountLabel = "Up to 92% off",
+                        targetCategory = "Men's Kurtas",
                         timeWindow = "Ends midnight",
-                        url = "https://www.myntra.com/eors",
-                        linkHost = "myntra.com",
+                        url = "https://www.amazon.in/kurtas",
+                        linkHost = "amazon.in",
                         lastSeenEpochMillis = System.currentTimeMillis() - 12 * 60_000L,
                         updateCount = 3,
                         sourceDealIds = listOf("s1")
@@ -1028,6 +1053,7 @@ private fun HomeScreenPopulatedPreview() {
                         headline = "Fashion Fest",
                         discountPercent = 70,
                         discountLabel = "Flat 50–70% off",
+                        targetCategory = "Footwear",
                         timeWindow = "Today only",
                         url = "https://fkrt.it/sale",
                         linkHost = "fkrt.it",

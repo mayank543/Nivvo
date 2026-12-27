@@ -15,6 +15,7 @@ data class PlatformSale(
     val headline: String,
     val discountPercent: Int? = null,
     val discountLabel: String? = null,
+    val targetCategory: String? = null,
     val timeWindow: String? = null,
     val url: String? = null,
     val linkHost: String? = null,
@@ -53,6 +54,48 @@ object PlatformSaleDetector {
     private val SPECIFIC_PRODUCT_REGEX = Regex(
         pattern = """\b(t-?shirt|polo|shirt|trouser|pant|chino|jean|jogger|sweatpant|track\s*pant|short|shorts|jacket|hoodie|sweatshirt|blazer|shoe|shoes|sneaker|loafer|boot|sandal|slider|watch|wallet|belt|backpack|face\s*wash|cleanser|sunscreen|moisturizer|serum|shampoo|trimmer|razor|perfume|cologne|deodorant)\b""",
         option = RegexOption.IGNORE_CASE
+    )
+
+    private val TARGET_CATEGORY_PATTERNS = listOf(
+        Regex(
+            pattern = """(?:\b(?:up\s*to|upto|flat|min\.?|minimum)\s*\d{1,2}(?:\s*[-–to]+\s*\d{1,2})?\s*%\s*(?:off|discount)?|\bsale)\s+(?:on|for)\s+([a-zA-Z'’&\s-]{3,32}?)(?=\s+(?:till|until|ends?|today|tonight|starts?|valid|live|at|from|only|now|grab|hurry|shop|check|buy|link|here|on\s+(?:amazon|flipkart|myntra|ajio|decathlon|nykaa))\b|[.,!|•\n\-–]|$)""",
+            option = RegexOption.IGNORE_CASE
+        ),
+        Regex(
+            pattern = """\b(?:off|discount)\s*(?:on|for|:|\||-|–)\s*([a-zA-Z'’&\s-]{3,30}?)(?=\s+(?:till|until|ends?|today|tonight|starts?|valid|live|from|only|now|grab|hurry|shop|check|buy|link|here)\b|[.,!|•\n\-–]|$)""",
+            option = RegexOption.IGNORE_CASE
+        )
+    )
+
+    private val IGNORED_TARGET_PHRASES = setOf(
+        "live", "now", "app", "website", "site", "everything", "all orders", "orders",
+        "mrp", "items", "products", "brands", "top brands", "best brands", "more", "sale"
+    )
+
+    private val FALLBACK_CATEGORY_LABELS = listOf(
+        Regex("""\bmen(?:'s)?\s+kurtas?\b""", RegexOption.IGNORE_CASE) to "Men's Kurtas",
+        Regex("""\bkurtas?\b""", RegexOption.IGNORE_CASE) to "Kurtas",
+        Regex("""\brunning\s+shoes?\b""", RegexOption.IGNORE_CASE) to "Running Shoes",
+        Regex("""\bsneakers?\b""", RegexOption.IGNORE_CASE) to "Sneakers",
+        Regex("""\b(shoes?|footwear)\b""", RegexOption.IGNORE_CASE) to "Footwear",
+        Regex("""\b(t-?shirts?|tees?)\b""", RegexOption.IGNORE_CASE) to "T-Shirts",
+        Regex("""\bpolos?\b""", RegexOption.IGNORE_CASE) to "Polos",
+        Regex("""\bshirts?\b""", RegexOption.IGNORE_CASE) to "Shirts",
+        Regex("""\b(trousers?|chinos?|pants?)\b""", RegexOption.IGNORE_CASE) to "Trousers & Pants",
+        Regex("""\b(jeans?|denim)\b""", RegexOption.IGNORE_CASE) to "Jeans",
+        Regex("""\b(joggers?|sweatpants?|track\s*pants?)\b""", RegexOption.IGNORE_CASE) to "Joggers",
+        Regex("""\bshorts?\b""", RegexOption.IGNORE_CASE) to "Shorts",
+        Regex("""\b(jackets?|windcheaters?)\b""", RegexOption.IGNORE_CASE) to "Jackets",
+        Regex("""\b(hoodies?|sweatshirts?)\b""", RegexOption.IGNORE_CASE) to "Hoodies",
+        Regex("""\b(blazers?|coats?|suits?)\b""", RegexOption.IGNORE_CASE) to "Blazers & Suits",
+        Regex("""\b(face\s*wash|cleansers?|skincare|skin\s*care|sunscreens?|serums?|moisturizers?)\b""", RegexOption.IGNORE_CASE) to "Skincare",
+        Regex("""\b(trimmers?|razors?|beard|shaving|grooming)\b""", RegexOption.IGNORE_CASE) to "Grooming",
+        Regex("""\b(perfumes?|colognes?|deodorants?|fragrances?)\b""", RegexOption.IGNORE_CASE) to "Fragrances",
+        Regex("""\bwatches?\b""", RegexOption.IGNORE_CASE) to "Watches",
+        Regex("""\b(wallets?|belts?|sunglasses|backpacks?)\b""", RegexOption.IGNORE_CASE) to "Accessories",
+        Regex("""\b(activewear|sportswear)\b""", RegexOption.IGNORE_CASE) to "Activewear",
+        Regex("""\bmen'?s\s+(?:fashion|wear|clothing|apparel)\b""", RegexOption.IGNORE_CASE) to "Men's Fashion",
+        Regex("""\b(fashion|clothing|apparel)\b""", RegexOption.IGNORE_CASE) to "Fashion"
     )
 
     private val TIME_WINDOW_PATTERNS = listOf(
@@ -111,8 +154,10 @@ object PlatformSaleDetector {
         if (hasSinglePrice && hasSpecificProduct) return null
         if (hasSinglePrice && !hasSaleEvent) return null
 
+        val cleanNoUrls = combined.replace(URL_REGEX, " ")
         val (discountPercent, discountLabel) = extractDiscount(broadDiscountMatch, simpleDiscountMatch)
-        val timeWindow = extractTimeWindow(combined.replace(URL_REGEX, " "))
+        val targetCategory = extractTargetCategory(cleanNoUrls, platform)
+        val timeWindow = extractTimeWindow(cleanNoUrls)
         val headline = extractHeadline(safeTitle, deal.rawText, platform)
 
         return PlatformSale(
@@ -121,6 +166,7 @@ object PlatformSaleDetector {
             headline = headline,
             discountPercent = discountPercent,
             discountLabel = discountLabel,
+            targetCategory = targetCategory,
             timeWindow = timeWindow,
             url = url,
             linkHost = DealFingerprinter.displayHost(url),
@@ -163,12 +209,16 @@ object PlatformSaleDetector {
                     ?.headline
                     ?: "Live sale"
 
+                val bestCategory = bestDiscount.targetCategory
+                    ?: ordered.firstOrNull { !it.targetCategory.isNullOrBlank() }?.targetCategory
+
                 PlatformSale(
                     id = "platform:${newest.platform.lowercase()}",
                     platform = newest.platform,
                     headline = bestHeadline,
                     discountPercent = bestDiscount.discountPercent,
                     discountLabel = bestDiscount.discountLabel,
+                    targetCategory = bestCategory,
                     timeWindow = bestTimeWindow,
                     url = bestUrl?.url,
                     linkHost = bestUrl?.linkHost,
@@ -217,6 +267,28 @@ object PlatformSaleDetector {
         }
         val pct = simpleMatch?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..95 }
         return if (pct != null) pct to "$pct% off" else null to null
+    }
+
+    private fun extractTargetCategory(cleanText: String, platform: String): String? {
+        for (pattern in TARGET_CATEGORY_PATTERNS) {
+            val raw = pattern.find(cleanText)?.groupValues?.get(1) ?: continue
+            val normalized = raw
+                .replace(Regex("""^(?:all|select|selected|the|top|best)\s+""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""\s+"""), " ")
+                .trim(' ', '.', ',', '!', ':', '-', '–', '|', '&')
+            val lower = normalized.lowercase()
+            if (normalized.length !in 3..28) continue
+            if (lower == platform.lowercase() || lower in IGNORED_TARGET_PHRASES) continue
+            if (RetailerCatalog.retailerFromText(normalized)?.equals(normalized, ignoreCase = true) == true) continue
+            if (EXCLUDED_SALE_TOPIC_REGEX.containsMatchIn(normalized)) continue
+            return normalized.split(' ').joinToString(" ") { word ->
+                if (word.equals("and", ignoreCase = true) || word == "&") word.lowercase()
+                else word.replaceFirstChar { it.uppercase() }
+            }
+        }
+        return FALLBACK_CATEGORY_LABELS.firstOrNull { (regex, _) ->
+            regex.containsMatchIn(cleanText)
+        }?.second
     }
 
     private fun extractTimeWindow(text: String): String? {

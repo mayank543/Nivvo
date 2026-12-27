@@ -131,4 +131,33 @@ class PlatformSaleDetectorTest {
         assertEquals(2, myntra.updateCount)
         assertEquals(listOf("2", "1"), myntra.sourceDealIds)
     }
+
+    @Test
+    fun detect_extractsTargetCategoryFromExplicitOnPhraseAndFallback() {
+        val kurtas = RawDealInput(
+            id = "k1",
+            source = DealSource.NOTIFICATION,
+            rawText = "Amazon India: Up to 92% off on Men's Kurtas till midnight https://amzn.in/kurtas",
+            extractedUrl = "https://amzn.in/kurtas",
+            fingerprint = "fp-k1",
+            receivedAtEpochMillis = now
+        )
+        val kurtaSale = PlatformSaleDetector.detect(kurtas, enrichment = null)
+        assertNotNull(kurtaSale)
+        assertEquals("Amazon India", kurtaSale?.platform)
+        assertEquals(92, kurtaSale?.discountPercent)
+        assertEquals("Men's Kurtas", kurtaSale?.targetCategory)
+
+        val fallback = RawDealInput(
+            id = "k2",
+            source = DealSource.NOTIFICATION,
+            rawText = "Myntra Running Shoes Mega Sale Flat 60% off https://www.myntra.com/shoes",
+            extractedUrl = "https://www.myntra.com/shoes",
+            fingerprint = "fp-k2",
+            receivedAtEpochMillis = now
+        )
+        val shoesSale = PlatformSaleDetector.detect(fallback, enrichment = null)
+        assertNotNull(shoesSale)
+        assertEquals("Running Shoes", shoesSale?.targetCategory)
+    }
 }
