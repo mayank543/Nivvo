@@ -37,3 +37,7 @@ Concise record of architectural and product decisions made while building Scout.
 - **Decision:** Use Room `2.8.5` (with KSP `2.3.16` and exported schemas in `app/schemas/`), a dependency-free `StringListCodec` for string-list columns, and Preferences DataStore `1.3.0` for app settings and monitored package allowlist. Exclude `scout.db` and `datastore/` from Android cloud backup/device transfer.
 - **Why:** Reliable offline persistence isolated behind repository interfaces so a future database migration stays localized; protects privacy by keeping local notification-derived data on-device.
 - **Verified package IDs:** Telegram (`org.telegram.messenger`), Flipkart (`com.flipkart.android`), Amazon India (`in.amazon.mShop.android.shopping`), Decathlon India (`com.evamall.evacustomer`).
+
+## D-009: Deal fingerprinting, deduplication, and Room 1→2 migration
+- **Decision:** Add `raw_deals` table via explicit `MIGRATION_1_2` with a unique index on SHA-256 `fingerprint`. Fingerprint canonical normalized URLs (stripping tracking parameters such as `utm_*`, `ref`, `tag`, `fbclid`, `gclid`) when present, or normalized text otherwise. Accept `ACTION_SEND` (`text/plain`) shares in `MainActivity` with bounded text lengths and cleared intent extras.
+- **Why:** Prevents duplicate deal clutter from repeated shares or different affiliate tags without risking premature product merging. Shortened redirect links (`amzn.in`, `fkrt.it`) will match canonical URLs only after URL expansion is added in Milestone 7.

@@ -1,6 +1,7 @@
 package com.example.scout.data.local.db
 
 import androidx.room.TypeConverter
+import com.example.scout.domain.model.DealSource
 import com.example.scout.domain.model.WishlistPriority
 
 class RoomConverters {
@@ -17,4 +18,11 @@ class RoomConverters {
     @TypeConverter
     fun decodePriority(name: String): WishlistPriority =
         WishlistPriority.entries.firstOrNull { it.name == name } ?: WishlistPriority.MEDIUM
+
+    @TypeConverter
+    fun encodeDealSource(source: DealSource): String = source.name
+
+    @TypeConverter
+    fun decodeDealSource(name: String): DealSource =
+        DealSource.entries.firstOrNull { it.name == name } ?: DealSource.MANUAL
 }

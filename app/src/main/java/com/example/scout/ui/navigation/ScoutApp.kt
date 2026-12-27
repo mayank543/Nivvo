@@ -9,6 +9,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -25,11 +26,15 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.scout.ScoutApplication
+import com.example.scout.data.repository.InMemoryDealRepository
 import com.example.scout.data.repository.InMemoryWishlistRepository
+import com.example.scout.domain.ingestion.IngestRawDealUseCase
 import com.example.scout.domain.model.UserPreferences
+import com.example.scout.domain.repository.DealRepository
 import com.example.scout.domain.repository.UserPreferencesRepository
 import com.example.scout.domain.repository.WishlistRepository
-import com.example.scout.ui.home.HomeScreen
+import com.example.scout.ui.home.HomeRoute
+import com.example.scout.ui.home.HomeViewModel
 import com.example.scout.ui.intelligence.PriceIntelligenceScreen
 import com.example.scout.ui.settings.SettingsRoute
 import com.example.scout.ui.settings.SettingsViewModel
@@ -44,10 +49,20 @@ import kotlinx.coroutines.flow.update
 fun ScoutApp(
     navController: NavHostController = rememberNavController(),
     wishlistRepository: WishlistRepository = rememberDefaultWishlistRepository(),
-    userPreferencesRepository: UserPreferencesRepository = rememberDefaultPreferencesRepository()
+    dealRepository: DealRepository = rememberDefaultDealRepository(),
+    ingestRawDealUseCase: IngestRawDealUseCase = rememberDefaultIngestUseCase(dealRepository),
+    userPreferencesRepository: UserPreferencesRepository = rememberDefaultPreferencesRepository(),
+    externalStatusMessage: String? = null,
+    onExternalStatusShown: () -> Unit = {}
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+
+    LaunchedEffect(externalStatusMessage) {
+        if (externalStatusMessage != null) {
+            navigateToTopLevel(navController, ScoutDestination.HOME)
+        }
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -86,10 +101,16 @@ fun ScoutApp(
                 .consumeWindowInsets(innerPadding)
         ) {
             composable(ScoutDestination.HOME.route) {
-                HomeScreen(
+                val viewModel: HomeViewModel = viewModel(
+                    factory = HomeViewModel.factory(dealRepository, ingestRawDealUseCase)
+                )
+                HomeRoute(
+                    viewModel = viewModel,
                     onOpenWishlist = {
                         navigateToTopLevel(navController, ScoutDestination.WISHLIST)
-                    }
+                    },
+                    externalStatusMessage = externalStatusMessage,
+                    onExternalStatusShown = onExternalStatusShown
                 )
             }
             composable(ScoutDestination.WISHLIST.route) {
@@ -115,6 +136,20 @@ fun ScoutApp(
 private fun rememberDefaultWishlistRepository(): WishlistRepository {
     val app = LocalContext.current.applicationContext as? ScoutApplication
     return remember(app) { app?.appContainer?.wishlistRepository ?: InMemoryWishlistRepository() }
+}
+
+@Composable
+private fun rememberDefaultDealRepository(): DealRepository {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app) { app?.appContainer?.dealRepository ?: InMemoryDealRepository() }
+}
+
+@Composable
+private fun rememberDefaultIngestUseCase(dealRepository: DealRepository): IngestRawDealUseCase {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app, dealRepository) {
+        app?.appContainer?.ingestRawDealUseCase ?: IngestRawDealUseCase(dealRepository)
+    }
 }
 
 @Composable

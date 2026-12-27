@@ -8,8 +8,22 @@
 
     <string name="home_title">Scout</string>
     <string name="home_empty_title">All quiet for now</string>
-    <string name="home_empty_message">Scout only surfaces offers that match your wishlist. Add items you want to track to get started.</string>
-    <string name="home_empty_action">Go to Wishlist</string>
+    <string name="home_empty_message">Share a deal link from Telegram, Flipkart, Amazon, or Decathlon — or add one manually — to start capturing offers.</string>
+    <string name="home_empty_action">Add Deal Link</string>
+    <string name="home_secondary_action">Go to Wishlist</string>
+    <string name="home_add_deal_title">Capture deal link or message</string>
+    <string name="home_add_deal_field_title">Title or note (optional)</string>
+    <string name="home_add_deal_field_title_hint">e.g. Nike shorts deal from Telegram</string>
+    <string name="home_add_deal_field_text">URL or deal message *</string>
+    <string name="home_add_deal_field_text_hint">Paste a product link or forwarded deal text</string>
+    <string name="home_add_deal_error_empty">Paste a link or message before saving.</string>
+    <string name="home_captured_section">Recently captured</string>
+    <string name="home_source_shared">Shared</string>
+    <string name="home_source_manual">Manual</string>
+    <string name="home_source_notification">Notification</string>
+    <string name="home_deal_saved">Deal captured</string>
+    <string name="home_deal_duplicate">Already captured (duplicate skipped)</string>
+    <string name="home_deal_empty">Nothing to capture in that share</string>
 
     <string name="wishlist_title">Wishlist</string>
     <string name="wishlist_empty_title">Your wishlist is empty</string>
