@@ -1,6 +1,7 @@
 package com.example.scout.di
 
 import android.content.Context
+import com.example.scout.data.alerts.ScoutNotifier
 import com.example.scout.data.extraction.HttpProductPageFetcher
 import com.example.scout.data.local.db.ScoutDatabase
 import com.example.scout.data.local.prefs.DataStoreUserPreferencesRepository
@@ -18,11 +19,10 @@ import com.example.scout.domain.repository.WishlistRepository
 
 /**
  * Manual dependency container for Scout.
- *
- * Repositories and services are wired here incrementally across milestones.
  */
 class AppContainer(context: Context) {
-    private val database: ScoutDatabase = ScoutDatabase.create(context)
+    private val appContext = context.applicationContext
+    private val database: ScoutDatabase = ScoutDatabase.create(appContext)
 
     val wishlistRepository: WishlistRepository = RoomWishlistRepository(database.wishlistDao())
     val dealRepository: DealRepository = RoomDealRepository(
@@ -36,5 +36,6 @@ class AppContainer(context: Context) {
     val ingestRawDealUseCase: IngestRawDealUseCase = IngestRawDealUseCase(dealRepository)
     val productEnricher: ProductEnricher = ProductEnricher(HttpProductPageFetcher())
     val userPreferencesRepository: UserPreferencesRepository =
-        DataStoreUserPreferencesRepository(context.applicationContext)
+        DataStoreUserPreferencesRepository(appContext)
+    val notifier: ScoutNotifier = ScoutNotifier(appContext)
 }

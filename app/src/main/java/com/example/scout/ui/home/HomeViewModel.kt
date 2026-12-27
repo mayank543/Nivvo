@@ -3,6 +3,9 @@ package com.example.scout.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.scout.data.alerts.ScoutNotifier
+import com.example.scout.domain.alerts.AlertDecision
+import com.example.scout.domain.alerts.AlertPolicy
 import com.example.scout.domain.extraction.ProductEnricher
 import com.example.scout.domain.ingestion.IngestRawDealUseCase
 import com.example.scout.domain.matching.DealMatcher
@@ -15,22 +18,26 @@ import com.example.scout.domain.pricing.PriceAnalyzer
 import com.example.scout.domain.repository.DealFeedbackRepository
 import com.example.scout.domain.repository.DealRepository
 import com.example.scout.domain.repository.PriceHistoryRepository
+import com.example.scout.domain.repository.UserPreferencesRepository
 import com.example.scout.domain.repository.WishlistRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class HomeViewModel(
     private val dealRepository: DealRepository,
-    wishlistRepository: WishlistRepository,
+    private val wishlistRepository: WishlistRepository,
     private val priceHistoryRepository: PriceHistoryRepository,
     private val feedbackRepository: DealFeedbackRepository,
+    private val preferencesRepository: UserPreferencesRepository,
     private val ingestRawDealUseCase: IngestRawDealUseCase,
     private val productEnricher: ProductEnricher,
+    private val notifier: ScoutNotifier? = null,
     private val clock: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
@@ -122,6 +129,20 @@ class HomeViewModel(
                     PriceAnalyzer.toObservationOrNull(product, latest)?.let { observation ->
                         priceHistoryRepository.record(observation)
                     }
+
+                    val activeNotifier = notifier
+                    if (activeNotifier != null) {
+                        val prefs = preferencesRepository.observe().first()
+                        val wishlist = wishlistRepository.observeAll().first()
+                        val feedback = feedbackRepository.observeAll().first()[deal.id]?.status
+                        val evaluation = DealMatcher.evaluate(deal, product, wishlist)
+                        val decision = AlertPolicy.decide(deal.fingerprint, evaluation, feedback, prefs)
+                        if (decision is AlertDecision.Send &&
+                            activeNotifier.showDealAlert(deal, product, evaluation, decision.channel)
+                        ) {
+                            preferencesRepository.recordAlertSent(deal.fingerprint)
+                        }
+                    }
                 }
                 onOutcome(outcome)
             } finally {
@@ -149,8 +170,10 @@ class HomeViewModel(
             wishlistRepository: WishlistRepository,
             priceHistoryRepository: PriceHistoryRepository,
             feedbackRepository: DealFeedbackRepository,
+            preferencesRepository: UserPreferencesRepository,
             ingestRawDealUseCase: IngestRawDealUseCase,
-            productEnricher: ProductEnricher
+            productEnricher: ProductEnricher,
+            notifier: ScoutNotifier?
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -162,8 +185,10 @@ class HomeViewModel(
                     wishlistRepository = wishlistRepository,
                     priceHistoryRepository = priceHistoryRepository,
                     feedbackRepository = feedbackRepository,
+                    preferencesRepository = preferencesRepository,
                     ingestRawDealUseCase = ingestRawDealUseCase,
-                    productEnricher = productEnricher
+                    productEnricher = productEnricher,
+                    notifier = notifier
                 ) as T
             }
         }

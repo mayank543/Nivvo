@@ -1,13 +1,21 @@
 package com.example.scout.ui.settings
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -25,11 +33,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.scout.R
 import com.example.scout.data.ingestion.NotificationAccessHelper
+import com.example.scout.domain.model.AlertThreshold
 import com.example.scout.domain.model.MonitoredApp
 import com.example.scout.domain.model.UserPreferences
 import com.example.scout.ui.theme.ScoutTheme
@@ -41,35 +51,60 @@ fun SettingsRoute(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var notificationAccessGranted by remember {
+    var listenerAccessGranted by remember {
         mutableStateOf(NotificationAccessHelper.isAccessGranted(context))
+    }
+    var postNotificationsAllowed by remember {
+        mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        postNotificationsAllowed = granted
+        if (granted) {
+            viewModel.setAlertsEnabled(true)
+        }
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        notificationAccessGranted = NotificationAccessHelper.isAccessGranted(context)
+        listenerAccessGranted = NotificationAccessHelper.isAccessGranted(context)
+        postNotificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
     SettingsScreen(
         preferences = uiState,
-        notificationAccessGranted = notificationAccessGranted,
+        notificationAccessGranted = listenerAccessGranted,
+        postNotificationsAllowed = postNotificationsAllowed,
         onOpenNotificationSettings = {
             runCatching {
                 context.startActivity(NotificationAccessHelper.createSettingsIntent())
             }
         },
         onToggleNotificationIngestion = viewModel::setNotificationIngestionEnabled,
+        onToggleAlerts = { enabled ->
+            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !postNotificationsAllowed) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                viewModel.setAlertsEnabled(enabled)
+            }
+        },
+        onSelectAlertThreshold = viewModel::setAlertThreshold,
         onToggleApp = viewModel::setPackageMonitored,
         modifier = modifier
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     preferences: UserPreferences,
     notificationAccessGranted: Boolean,
+    postNotificationsAllowed: Boolean,
     onOpenNotificationSettings: () -> Unit,
     onToggleNotificationIngestion: (Boolean) -> Unit,
+    onToggleAlerts: (Boolean) -> Unit,
+    onSelectAlertThreshold: (AlertThreshold) -> Unit,
     onToggleApp: (packageName: String, monitored: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -125,6 +160,40 @@ fun SettingsScreen(
                     }
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                SectionHeader(text = stringResource(R.string.settings_alerts_section))
+                ListItem(
+                    headlineContent = { Text(text = stringResource(R.string.settings_send_alerts_title)) },
+                    supportingContent = {
+                        Text(
+                            text = stringResource(
+                                if (postNotificationsAllowed) R.string.settings_send_alerts_subtitle
+                                else R.string.settings_send_alerts_permission_note
+                            )
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = preferences.alertsEnabled,
+                            onCheckedChange = onToggleAlerts
+                        )
+                    }
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    FilterChip(
+                        selected = preferences.alertThreshold == AlertThreshold.BUY_NOW_ONLY,
+                        onClick = { onSelectAlertThreshold(AlertThreshold.BUY_NOW_ONLY) },
+                        label = { Text(stringResource(R.string.settings_threshold_buy_now)) }
+                    )
+                    FilterChip(
+                        selected = preferences.alertThreshold == AlertThreshold.BUY_NOW_AND_WORTH_CONSIDERING,
+                        onClick = { onSelectAlertThreshold(AlertThreshold.BUY_NOW_AND_WORTH_CONSIDERING) },
+                        label = { Text(stringResource(R.string.settings_threshold_worth_considering)) }
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 SectionHeader(text = stringResource(R.string.settings_retailers_title))
             }
             MonitoredApp.entries.forEach { app ->
@@ -145,7 +214,7 @@ fun SettingsScreen(
                 }
             }
             item {
-                SectionHeader(text = stringResource(R.string.settings_alerts_section))
+                SectionHeader(text = stringResource(R.string.settings_preferences_section))
                 ListItem(
                     headlineContent = { Text(text = stringResource(R.string.settings_currency_title)) },
                     supportingContent = { Text(text = stringResource(R.string.settings_currency_value)) }
@@ -182,10 +251,16 @@ private fun SectionHeader(text: String) {
 private fun SettingsScreenPreview() {
     ScoutTheme(dynamicColor = false) {
         SettingsScreen(
-            preferences = UserPreferences(notificationIngestionEnabled = true),
-            notificationAccessGranted = false,
+            preferences = UserPreferences(
+                notificationIngestionEnabled = true,
+                alertsEnabled = true
+            ),
+            notificationAccessGranted = true,
+            postNotificationsAllowed = true,
             onOpenNotificationSettings = {},
             onToggleNotificationIngestion = {},
+            onToggleAlerts = {},
+            onSelectAlertThreshold = {},
             onToggleApp = { _, _ -> }
         )
     }

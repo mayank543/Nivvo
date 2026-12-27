@@ -26,6 +26,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.scout.ScoutApplication
+import com.example.scout.data.alerts.ScoutNotifier
 import com.example.scout.data.extraction.HttpProductPageFetcher
 import com.example.scout.data.repository.InMemoryDealFeedbackRepository
 import com.example.scout.data.repository.InMemoryDealRepository
@@ -33,6 +34,7 @@ import com.example.scout.data.repository.InMemoryPriceHistoryRepository
 import com.example.scout.data.repository.InMemoryWishlistRepository
 import com.example.scout.domain.extraction.ProductEnricher
 import com.example.scout.domain.ingestion.IngestRawDealUseCase
+import com.example.scout.domain.model.AlertThreshold
 import com.example.scout.domain.model.UserPreferences
 import com.example.scout.domain.repository.DealFeedbackRepository
 import com.example.scout.domain.repository.DealRepository
@@ -62,6 +64,7 @@ fun ScoutApp(
     ingestRawDealUseCase: IngestRawDealUseCase = rememberDefaultIngestUseCase(dealRepository),
     productEnricher: ProductEnricher = rememberDefaultProductEnricher(),
     userPreferencesRepository: UserPreferencesRepository = rememberDefaultPreferencesRepository(),
+    notifier: ScoutNotifier? = rememberDefaultNotifier(),
     externalStatusMessage: String? = null,
     onExternalStatusShown: () -> Unit = {}
 ) {
@@ -117,8 +120,10 @@ fun ScoutApp(
                         wishlistRepository = wishlistRepository,
                         priceHistoryRepository = priceHistoryRepository,
                         feedbackRepository = dealFeedbackRepository,
+                        preferencesRepository = userPreferencesRepository,
                         ingestRawDealUseCase = ingestRawDealUseCase,
-                        productEnricher = productEnricher
+                        productEnricher = productEnricher,
+                        notifier = notifier
                     )
                 )
                 HomeRoute(
@@ -204,6 +209,12 @@ private fun rememberDefaultPreferencesRepository(): UserPreferencesRepository {
     }
 }
 
+@Composable
+private fun rememberDefaultNotifier(): ScoutNotifier? {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app) { app?.appContainer?.notifier }
+}
+
 private class PreviewUserPreferencesRepository : UserPreferencesRepository {
     private val state = MutableStateFlow(UserPreferences())
     override fun observe(): Flow<UserPreferences> = state
@@ -216,6 +227,15 @@ private class PreviewUserPreferencesRepository : UserPreferencesRepository {
             else current.monitoredPackages - packageName
             current.copy(monitoredPackages = updated)
         }
+    }
+    override suspend fun setAlertsEnabled(enabled: Boolean) {
+        state.update { it.copy(alertsEnabled = enabled) }
+    }
+    override suspend fun setAlertThreshold(threshold: AlertThreshold) {
+        state.update { it.copy(alertThreshold = threshold) }
+    }
+    override suspend fun recordAlertSent(fingerprint: String) {
+        state.update { it.copy(alertedFingerprints = (it.alertedFingerprints + fingerprint).takeLast(300)) }
     }
 }
 

@@ -58,5 +58,10 @@ Concise record of architectural and product decisions made while building Scout.
 - **Decision:** Store timestamped price observations in `price_observations` (without cascading delete from `raw_deals` so price history survives deal cleanup) and explicit feedback (`SAVED`, `PURCHASED`, `DISMISSED`) in `deal_feedback` via `MIGRATION_3_4`. Suppress duplicate identical prices within 10 minutes. Label "Lowest observed" only when backed by at least 3 observations (never claiming an "all-time low"). Feedback never silently overrides explicit wishlist items.
 - **Why:** Honest historical evidence and user control with zero chart-library bloat.
 
+## D-014: Quiet-by-default smart alerts
+- **Decision:** Gate outgoing local notifications through `AlertPolicy` with opt-in `alertsEnabled` (default `false`), default threshold `BUY_NOW_ONLY`, and LRU-capped DataStore tracking of up to 300 alerted fingerprints. Trigger offline parsing + matching inside `ScoutNotificationListenerService` with zero background network calls, and re-evaluate on manual enrichment.
+- **Why:** Avoids notification fatigue, battery drain, and duplicate alerts while respecting Android 13+ `POST_NOTIFICATIONS` permission.
+
+
 
 

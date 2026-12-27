@@ -17,8 +17,16 @@ enum class MonitoredApp(
     }
 }
 
+enum class AlertThreshold {
+    BUY_NOW_ONLY,
+    BUY_NOW_AND_WORTH_CONSIDERING
+}
+
 data class UserPreferences(
     val currencyCode: String = "INR",
     val notificationIngestionEnabled: Boolean = false,
-    val monitoredPackages: Set<String> = MonitoredApp.defaultPackages
+    val monitoredPackages: Set<String> = MonitoredApp.defaultPackages,
+    val alertsEnabled: Boolean = false,
+    val alertThreshold: AlertThreshold = AlertThreshold.BUY_NOW_ONLY,
+    val alertedFingerprints: List<String> = emptyList()
 )

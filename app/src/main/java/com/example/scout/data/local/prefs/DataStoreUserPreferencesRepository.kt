@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.scout.data.local.db.StringListCodec
+import com.example.scout.domain.model.AlertThreshold
 import com.example.scout.domain.model.MonitoredApp
 import com.example.scout.domain.model.UserPreferences
 import com.example.scout.domain.repository.UserPreferencesRepository
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 private const val STORE_NAME = "scout_user_preferences"
+private const val MAX_ALERTED_FINGERPRINTS = 300
 
 private val Context.userPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(
     name = STORE_NAME
@@ -28,14 +31,27 @@ class DataStoreUserPreferencesRepository(
         val CURRENCY_CODE = stringPreferencesKey("currency_code")
         val NOTIFICATION_INGESTION_ENABLED = booleanPreferencesKey("notification_ingestion_enabled")
         val MONITORED_PACKAGES = stringSetPreferencesKey("monitored_packages")
+        val ALERTS_ENABLED = booleanPreferencesKey("alerts_enabled")
+        val ALERT_THRESHOLD = stringPreferencesKey("alert_threshold")
+        val ALERTED_FINGERPRINTS = stringPreferencesKey("alerted_fingerprints")
     }
 
     override fun observe(): Flow<UserPreferences> =
         context.userPreferencesDataStore.data.map { prefs ->
+            val thresholdName = prefs[Keys.ALERT_THRESHOLD]
+            val threshold = AlertThreshold.entries.firstOrNull { it.name == thresholdName }
+                ?: AlertThreshold.BUY_NOW_ONLY
+            val fingerprints = prefs[Keys.ALERTED_FINGERPRINTS]
+                ?.let(StringListCodec::decode)
+                ?: emptyList()
+
             UserPreferences(
                 currencyCode = prefs[Keys.CURRENCY_CODE] ?: "INR",
                 notificationIngestionEnabled = prefs[Keys.NOTIFICATION_INGESTION_ENABLED] ?: false,
-                monitoredPackages = prefs[Keys.MONITORED_PACKAGES] ?: MonitoredApp.defaultPackages
+                monitoredPackages = prefs[Keys.MONITORED_PACKAGES] ?: MonitoredApp.defaultPackages,
+                alertsEnabled = prefs[Keys.ALERTS_ENABLED] ?: false,
+                alertThreshold = threshold,
+                alertedFingerprints = fingerprints
             )
         }
 
@@ -53,6 +69,29 @@ class DataStoreUserPreferencesRepository(
             } else {
                 current - packageName
             }
+        }
+    }
+
+    override suspend fun setAlertsEnabled(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.ALERTS_ENABLED] = enabled
+        }
+    }
+
+    override suspend fun setAlertThreshold(threshold: AlertThreshold) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.ALERT_THRESHOLD] = threshold.name
+        }
+    }
+
+    override suspend fun recordAlertSent(fingerprint: String) {
+        context.userPreferencesDataStore.edit { prefs ->
+            val current = prefs[Keys.ALERTED_FINGERPRINTS]
+                ?.let(StringListCodec::decode)
+                ?.filterNot { it == fingerprint }
+                ?: emptyList()
+            val updated = (current + fingerprint).takeLast(MAX_ALERTED_FINGERPRINTS)
+            prefs[Keys.ALERTED_FINGERPRINTS] = StringListCodec.encode(updated)
         }
     }
 }

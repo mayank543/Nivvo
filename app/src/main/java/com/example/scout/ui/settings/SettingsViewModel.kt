@@ -3,6 +3,7 @@ package com.example.scout.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.scout.domain.model.AlertThreshold
 import com.example.scout.domain.model.UserPreferences
 import com.example.scout.domain.repository.UserPreferencesRepository
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,6 +30,18 @@ class SettingsViewModel(
     fun setPackageMonitored(packageName: String, monitored: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setPackageMonitored(packageName, monitored)
+        }
+    }
+
+    fun setAlertsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setAlertsEnabled(enabled)
+        }
+    }
+
+    fun setAlertThreshold(threshold: AlertThreshold) {
+        viewModelScope.launch {
+            preferencesRepository.setAlertThreshold(threshold)
         }
     }
 
