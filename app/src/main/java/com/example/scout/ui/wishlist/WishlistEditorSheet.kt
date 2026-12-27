@@ -76,11 +76,17 @@ fun WishlistEditorSheet(
                 val parsed = WishlistTextParser.parse(spoken)
                 onDraftChange { current ->
                     current.copy(
-                        title = parsed.title,
+                        title = parsed.title ?: current.title,
+                        category = parsed.category ?: current.category,
+                        priority = parsed.priority ?: current.priority,
                         preferredBrandsText = parsed.preferredBrands
                             .takeIf { it.isNotEmpty() }
                             ?.joinToString(", ")
                             ?: current.preferredBrandsText,
+                        excludedBrandsText = parsed.excludedBrands
+                            .takeIf { it.isNotEmpty() }
+                            ?.joinToString(", ")
+                            ?: current.excludedBrandsText,
                         preferredColorsText = parsed.preferredColors
                             .takeIf { it.isNotEmpty() }
                             ?.joinToString(", ")
@@ -93,13 +99,36 @@ fun WishlistEditorSheet(
                             .takeIf { it.isNotEmpty() }
                             ?.joinToString(", ")
                             ?: current.materialsText,
+                        attributesText = parsed.attributes
+                            .takeIf { it.isNotEmpty() }
+                            ?.joinToString(", ")
+                            ?: current.attributesText,
                         minBudgetText = parsed.minBudgetInr?.toString() ?: current.minBudgetText,
                         maxBudgetText = parsed.maxBudgetInr?.toString() ?: current.maxBudgetText,
                         minDiscountText = parsed.minDiscountPercent?.toString() ?: current.minDiscountText,
-                        errors = current.errors.copy(titleError = null)
+                        acceptableSubstitutions = parsed.acceptableSubstitutions ?: current.acceptableSubstitutions,
+                        productUrlText = parsed.productUrl ?: current.productUrlText,
+                        strictness = current.strictness.copy(
+                            brandRequired = current.strictness.brandRequired || parsed.strictness.brandRequired,
+                            colorRequired = current.strictness.colorRequired || parsed.strictness.colorRequired,
+                            materialRequired = current.strictness.materialRequired || parsed.strictness.materialRequired,
+                            sizeRequired = current.strictness.sizeRequired || parsed.strictness.sizeRequired,
+                            budgetRequired = current.strictness.budgetRequired || parsed.strictness.budgetRequired
+                        ),
+                        errors = current.errors.copy(
+                            titleError = if (parsed.title != null) null else current.errors.titleError,
+                            brandsError = null,
+                            budgetError = null,
+                            discountError = null,
+                            urlError = null
+                        )
                     )
                 }
-                voiceStatus = voiceFilledMsg
+                voiceStatus = if (parsed.filledFieldLabels.isNotEmpty()) {
+                    "Filled: ${parsed.filledFieldLabels.joinToString(", ")} — review before saving."
+                } else {
+                    voiceFilledMsg
+                }
             }
         }
     }

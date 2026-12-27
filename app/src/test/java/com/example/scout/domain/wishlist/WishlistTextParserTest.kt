@@ -1,5 +1,6 @@
 package com.example.scout.domain.wishlist
 
+import com.example.scout.domain.model.WishlistPriority
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -8,34 +9,68 @@ import org.junit.Test
 class WishlistTextParserTest {
 
     @Test
-    fun parse_fullVoiceSentence_extractsStructuredPreferences() {
+    fun parse_spokenMaxPricePhraseOnly_fillsMaxBudgetWithoutBlankTitle() {
         val parsed = WishlistTextParser.parse(
-            "I want black Nike running shorts size M under 1500 at least 30% off"
+            "the maximum price should be two thousand rupees"
         )
-        assertEquals(listOf("Nike"), parsed.preferredBrands)
+        assertEquals(2000, parsed.maxBudgetInr)
+        assertNull(parsed.minBudgetInr)
+        assertNull(parsed.title)
+        assertTrue(parsed.filledFieldLabels.contains("Max ₹"))
+    }
+
+    @Test
+    fun parse_fullNaturalSpokenSentence_fillsEntireForm() {
+        val parsed = WishlistTextParser.parse(
+            "High priority black Nike or Adidas sweat pent, exclude Puma, size medium, lightweight, " +
+                "maximum price should be two thousand rupees, at least thirty percent off, " +
+                "must be Nike, open to Decathlon Kalenji"
+        )
+        assertEquals(WishlistPriority.HIGH, parsed.priority)
+        assertEquals(listOf("Nike", "Adidas"), parsed.preferredBrands)
+        assertEquals(listOf("Puma"), parsed.excludedBrands)
         assertEquals(listOf("Black"), parsed.preferredColors)
         assertEquals(listOf("M"), parsed.sizes)
-        assertNull(parsed.minBudgetInr)
-        assertEquals(1500, parsed.maxBudgetInr)
+        assertTrue(parsed.attributes.contains("lightweight"))
+        assertEquals(2000, parsed.maxBudgetInr)
         assertEquals(30, parsed.minDiscountPercent)
-        assertTrue(parsed.title.contains("running shorts", ignoreCase = true))
+        assertTrue(parsed.strictness.brandRequired)
+        assertEquals("Decathlon Kalenji", parsed.acceptableSubstitutions)
+        assertEquals("Apparel", parsed.category)
+        assertTrue(parsed.title?.contains("sweat pent", ignoreCase = true) == true)
     }
 
     @Test
-    fun parse_betweenBudgetAndMaterial() {
+    fun parse_betweenBudgetWithWordsAndMaterialAndCapacity() {
         val parsed = WishlistTextParser.parse(
-            "Looking for a stainless steel water bottle between 500 and 1200"
+            "Looking for a stainless steel water bottle 500 to 750 ml between five hundred and fifteen hundred"
         )
         assertEquals(500, parsed.minBudgetInr)
-        assertEquals(1200, parsed.maxBudgetInr)
-        assertTrue(parsed.materials.contains("Stainless steel"))
-        assertTrue(parsed.title.contains("water bottle", ignoreCase = true))
+        assertEquals(1500, parsed.maxBudgetInr)
+        assertEquals(listOf("Stainless steel"), parsed.materials)
+        assertTrue(parsed.attributes.any { it.contains("500 to 750 ml", ignoreCase = true) })
+        assertEquals("Everyday", parsed.category)
+        assertTrue(parsed.title?.contains("water bottle", ignoreCase = true) == true)
     }
 
     @Test
-    fun parse_simpleTypoPhrase_preservesTitleCleanly() {
-        val parsed = WishlistTextParser.parse("sweat pent")
-        assertEquals("Sweat pent", parsed.title)
-        assertTrue(parsed.preferredBrands.isEmpty())
+    fun parse_shorthandKAndUrlAndStrictBudget() {
+        val parsed = WishlistTextParser.parse(
+            "Running shoes strictly under 2.5k https://www.decathlon.in/p/shoes-99"
+        )
+        assertEquals(2500, parsed.maxBudgetInr)
+        assertTrue(parsed.strictness.budgetRequired)
+        assertEquals("https://www.decathlon.in/p/shoes-99", parsed.productUrl)
+        assertEquals("Activewear", parsed.category)
+    }
+
+    @Test
+    fun normalizeSpokenText_handlesNumbersPercentAndCommas() {
+        assertEquals(
+            "max price 2500 discount 30%",
+            WishlistTextParser.normalizeSpokenText("max price two thousand five hundred discount thirty percent")
+        )
+        assertEquals("budget 1500", WishlistTextParser.normalizeSpokenText("budget 1.5k"))
+        assertEquals("budget 2000", WishlistTextParser.normalizeSpokenText("budget 2,000"))
     }
 }
