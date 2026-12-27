@@ -1,7 +1,10 @@
 package com.example.scout.di
 
 import android.content.Context
-import com.example.scout.data.repository.InMemoryWishlistRepository
+import com.example.scout.data.local.db.ScoutDatabase
+import com.example.scout.data.local.prefs.DataStoreUserPreferencesRepository
+import com.example.scout.data.repository.RoomWishlistRepository
+import com.example.scout.domain.repository.UserPreferencesRepository
 import com.example.scout.domain.repository.WishlistRepository
 
 /**
@@ -9,8 +12,10 @@ import com.example.scout.domain.repository.WishlistRepository
  *
  * Repositories and services are wired here incrementally across milestones.
  */
-class AppContainer(
-    @Suppress("UNUSED_PARAMETER") context: Context
-) {
-    val wishlistRepository: WishlistRepository = InMemoryWishlistRepository()
+class AppContainer(context: Context) {
+    private val database: ScoutDatabase = ScoutDatabase.create(context)
+
+    val wishlistRepository: WishlistRepository = RoomWishlistRepository(database.wishlistDao())
+    val userPreferencesRepository: UserPreferencesRepository =
+        DataStoreUserPreferencesRepository(context.applicationContext)
 }

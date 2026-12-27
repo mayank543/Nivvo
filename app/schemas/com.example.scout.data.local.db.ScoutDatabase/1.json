@@ -1,0 +1,165 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "dbc186651ae58371c14c9681932c2b83",
+    "entities": [
+      {
+        "tableName": "wishlist_items",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `category` TEXT NOT NULL, `preferred_brands` TEXT NOT NULL, `excluded_brands` TEXT NOT NULL, `preferred_colors` TEXT NOT NULL, `materials` TEXT NOT NULL, `sizes` TEXT NOT NULL, `attributes` TEXT NOT NULL, `budget_min_inr` INTEGER, `budget_max_inr` INTEGER, `min_discount_percent` INTEGER, `acceptable_substitutions` TEXT NOT NULL, `brand_required` INTEGER NOT NULL, `color_required` INTEGER NOT NULL, `material_required` INTEGER NOT NULL, `size_required` INTEGER NOT NULL, `budget_required` INTEGER NOT NULL, `priority` TEXT NOT NULL, `priority_sort_order` INTEGER NOT NULL, `product_url` TEXT, `is_active` INTEGER NOT NULL, `created_at_epoch_millis` INTEGER NOT NULL, `updated_at_epoch_millis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "preferredBrands",
+            "columnName": "preferred_brands",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "excludedBrands",
+            "columnName": "excluded_brands",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "preferredColors",
+            "columnName": "preferred_colors",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "materials",
+            "columnName": "materials",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sizes",
+            "columnName": "sizes",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "attributes",
+            "columnName": "attributes",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "budgetMinInr",
+            "columnName": "budget_min_inr",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "budgetMaxInr",
+            "columnName": "budget_max_inr",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "minDiscountPercent",
+            "columnName": "min_discount_percent",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "acceptableSubstitutions",
+            "columnName": "acceptable_substitutions",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "brandRequired",
+            "columnName": "brand_required",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "colorRequired",
+            "columnName": "color_required",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "materialRequired",
+            "columnName": "material_required",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sizeRequired",
+            "columnName": "size_required",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "budgetRequired",
+            "columnName": "budget_required",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "priority",
+            "columnName": "priority",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "prioritySortOrder",
+            "columnName": "priority_sort_order",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "productUrl",
+            "columnName": "product_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "isActive",
+            "columnName": "is_active",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtEpochMillis",
+            "columnName": "created_at_epoch_millis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtEpochMillis",
+            "columnName": "updated_at_epoch_millis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'dbc186651ae58371c14c9681932c2b83')"
+    ]
+  }
+}

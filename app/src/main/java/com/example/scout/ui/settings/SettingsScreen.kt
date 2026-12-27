@@ -11,19 +11,42 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.scout.R
+import com.example.scout.domain.model.MonitoredApp
+import com.example.scout.domain.model.UserPreferences
 import com.example.scout.ui.theme.ScoutTheme
+
+@Composable
+fun SettingsRoute(
+    viewModel: SettingsViewModel,
+    modifier: Modifier = Modifier
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    SettingsScreen(
+        preferences = uiState,
+        onToggleApp = viewModel::setPackageMonitored,
+        modifier = modifier
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(modifier: Modifier = Modifier) {
+fun SettingsScreen(
+    preferences: UserPreferences,
+    onToggleApp: (packageName: String, monitored: Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -45,10 +68,24 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                     supportingContent = { Text(text = stringResource(R.string.settings_notifications_subtitle)) }
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ListItem(
-                    headlineContent = { Text(text = stringResource(R.string.settings_retailers_title)) },
-                    supportingContent = { Text(text = stringResource(R.string.settings_retailers_subtitle)) }
-                )
+                SectionHeader(text = stringResource(R.string.settings_retailers_title))
+            }
+            MonitoredApp.entries.forEach { app ->
+                item(key = app.packageName) {
+                    val isMonitored = app.packageName in preferences.monitoredPackages
+                    ListItem(
+                        headlineContent = { Text(text = app.displayName) },
+                        supportingContent = { Text(text = app.packageName) },
+                        trailingContent = {
+                            Switch(
+                                checked = isMonitored,
+                                onCheckedChange = { checked ->
+                                    onToggleApp(app.packageName, checked)
+                                }
+                            )
+                        }
+                    )
+                }
             }
             item {
                 SectionHeader(text = stringResource(R.string.settings_alerts_section))
@@ -87,6 +124,9 @@ private fun SectionHeader(text: String) {
 @Composable
 private fun SettingsScreenPreview() {
     ScoutTheme(dynamicColor = false) {
-        SettingsScreen()
+        SettingsScreen(
+            preferences = UserPreferences(),
+            onToggleApp = { _, _ -> }
+        )
     }
 }

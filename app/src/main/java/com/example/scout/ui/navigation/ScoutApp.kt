@@ -26,18 +26,25 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.scout.ScoutApplication
 import com.example.scout.data.repository.InMemoryWishlistRepository
+import com.example.scout.domain.model.UserPreferences
+import com.example.scout.domain.repository.UserPreferencesRepository
 import com.example.scout.domain.repository.WishlistRepository
 import com.example.scout.ui.home.HomeScreen
 import com.example.scout.ui.intelligence.PriceIntelligenceScreen
-import com.example.scout.ui.settings.SettingsScreen
+import com.example.scout.ui.settings.SettingsRoute
+import com.example.scout.ui.settings.SettingsViewModel
 import com.example.scout.ui.theme.ScoutTheme
 import com.example.scout.ui.wishlist.WishlistRoute
 import com.example.scout.ui.wishlist.WishlistViewModel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 @Composable
 fun ScoutApp(
     navController: NavHostController = rememberNavController(),
-    wishlistRepository: WishlistRepository = rememberDefaultWishlistRepository()
+    wishlistRepository: WishlistRepository = rememberDefaultWishlistRepository(),
+    userPreferencesRepository: UserPreferencesRepository = rememberDefaultPreferencesRepository()
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
@@ -95,7 +102,10 @@ fun ScoutApp(
                 PriceIntelligenceScreen()
             }
             composable(ScoutDestination.SETTINGS.route) {
-                SettingsScreen()
+                val viewModel: SettingsViewModel = viewModel(
+                    factory = SettingsViewModel.factory(userPreferencesRepository)
+                )
+                SettingsRoute(viewModel = viewModel)
             }
         }
     }
@@ -105,6 +115,29 @@ fun ScoutApp(
 private fun rememberDefaultWishlistRepository(): WishlistRepository {
     val app = LocalContext.current.applicationContext as? ScoutApplication
     return remember(app) { app?.appContainer?.wishlistRepository ?: InMemoryWishlistRepository() }
+}
+
+@Composable
+private fun rememberDefaultPreferencesRepository(): UserPreferencesRepository {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app) {
+        app?.appContainer?.userPreferencesRepository ?: PreviewUserPreferencesRepository()
+    }
+}
+
+private class PreviewUserPreferencesRepository : UserPreferencesRepository {
+    private val state = MutableStateFlow(UserPreferences())
+    override fun observe(): Flow<UserPreferences> = state
+    override suspend fun setNotificationIngestionEnabled(enabled: Boolean) {
+        state.update { it.copy(notificationIngestionEnabled = enabled) }
+    }
+    override suspend fun setPackageMonitored(packageName: String, monitored: Boolean) {
+        state.update { current ->
+            val updated = if (monitored) current.monitoredPackages + packageName
+            else current.monitoredPackages - packageName
+            current.copy(monitoredPackages = updated)
+        }
+    }
 }
 
 private fun navigateToTopLevel(
