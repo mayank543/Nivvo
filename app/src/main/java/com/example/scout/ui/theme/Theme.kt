@@ -1,6 +1,5 @@
 package com.example.scout.ui.theme
 
-import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -9,34 +8,54 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
+    primary = TealPrimaryDark,
+    onPrimary = TealOnPrimaryDark,
+    primaryContainer = TealContainerDark,
+    onPrimaryContainer = OnTealContainerDark,
+    secondary = SlateSecondaryDark,
+    onSecondary = SlateOnSecondaryDark,
+    secondaryContainer = SlateContainerDark,
+    onSecondaryContainer = OnSlateContainerDark,
+    tertiary = AmberTertiaryDark,
+    background = SurfaceDark,
+    onBackground = OnSurfaceDark,
+    surface = SurfaceDark,
+    onSurface = OnSurfaceDark,
+    surfaceVariant = SurfaceVariantDark,
+    onSurfaceVariant = OnSurfaceVariantDark,
+    surfaceContainer = Color(0xFF1A2020),
+    surfaceContainerLow = Color(0xFF141919),
+    surfaceContainerHigh = Color(0xFF232B2B)
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
-
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+    primary = TealPrimaryLight,
+    onPrimary = TealOnPrimaryLight,
+    primaryContainer = TealContainerLight,
+    onPrimaryContainer = OnTealContainerLight,
+    secondary = SlateSecondaryLight,
+    onSecondary = SlateOnSecondaryLight,
+    secondaryContainer = SlateContainerLight,
+    onSecondaryContainer = OnSlateContainerLight,
+    tertiary = AmberTertiaryLight,
+    background = SurfaceLight,
+    onBackground = OnSurfaceLight,
+    surface = SurfaceLight,
+    onSurface = OnSurfaceLight,
+    surfaceVariant = SurfaceVariantLight,
+    onSurfaceVariant = OnSurfaceVariantLight,
+    surfaceContainer = Color(0xFFEDF3F2),
+    surfaceContainerLow = Color(0xFFF2F6F5),
+    surfaceContainerHigh = Color(0xFFE4ECEB)
 )
 
 @Composable
 fun ScoutTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {

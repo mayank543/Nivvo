@@ -1,3 +1,37 @@
 <resources>
     <string name="app_name">Scout</string>
+
+    <string name="nav_home">Home</string>
+    <string name="nav_wishlist">Wishlist</string>
+    <string name="nav_intelligence">Prices</string>
+    <string name="nav_settings">Settings</string>
+
+    <string name="home_title">Scout</string>
+    <string name="home_empty_title">All quiet for now</string>
+    <string name="home_empty_message">Scout only surfaces offers that match your wishlist. Add items you want to track to get started.</string>
+    <string name="home_empty_action">Go to Wishlist</string>
+
+    <string name="wishlist_title">Wishlist</string>
+    <string name="wishlist_empty_title">Your wishlist is empty</string>
+    <string name="wishlist_empty_message">Add products or categories with preferred brands, colors, sizes, and budgets. Scout will watch for genuine matches.</string>
+
+    <string name="intelligence_title">Price Intelligence</string>
+    <string name="intelligence_empty_title">No price history yet</string>
+    <string name="intelligence_empty_message">Timestamped price observations and trends will appear here once Scout collects offers for your tracked items.</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_sources_section">Deal Sources</string>
+    <string name="settings_notifications_title">Notification Access</string>
+    <string name="settings_notifications_subtitle">Capture deals from shopping apps and joined Telegram channels. Not configured yet.</string>
+    <string name="settings_retailers_title">Monitored Apps</string>
+    <string name="settings_retailers_subtitle">Telegram, Flipkart, Decathlon, Amazon India (setup in a later milestone).</string>
+    <string name="settings_alerts_section">Preferences</string>
+    <string name="settings_currency_title">Currency</string>
+    <string name="settings_currency_value">INR (₹)</string>
+    <string name="settings_data_section">Privacy &amp; Data</string>
+    <string name="settings_storage_title">Local-first storage</string>
+    <string name="settings_storage_subtitle">Your wishlist and deal observations stay on this device.</string>
+
+    <string name="state_retry">Try again</string>
+    <string name="state_loading">Loading…</string>
 </resources>

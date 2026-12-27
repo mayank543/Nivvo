@@ -28,3 +28,7 @@ Concise record of architectural and product decisions made while building Scout.
 ## D-006: Structured wishlist editor before AI/NL parsing
 - **Decision:** Start with a deterministic structured wishlist editor (Milestone 3). Layer optional natural-language/AI parsing behind an interface later.
 - **Why:** Zero API cost, deterministic validation, and complete user control over matching rules from day one.
+
+## D-007: Vector drawables and Navigation Compose for app shell
+- **Decision:** Use bundled 24dp Material vector drawables in `res/drawable/` instead of `material-icons-extended`, and `androidx.navigation:navigation-compose:2.10.2` for the 4 top-level destinations (`Home`, `Wishlist`, `Prices`, `Settings`).
+- **Why:** Keeps APK size and build time lean with zero unnecessary icon bloat, while preserving tab state across switches with standard AndroidX Navigation.
