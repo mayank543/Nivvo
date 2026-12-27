@@ -50,3 +50,8 @@ Concise record of architectural and product decisions made while building Scout.
 - **Decision:** Extract product facts on explicit user action (**Extract details**) in order: JSON-LD (`schema.org/Product` via a minimal RFC 8259 parser with zero extra deps) → Open Graph metadata → INR heuristic text parser. Persist results in a separate `deal_enrichments` table (Room `MIGRATION_2_3`, `ON DELETE CASCADE`) with explicit source, confidence, and provenance.
 - **Why:** Avoids surprise background network/battery drain, keeps raw deal messages immutable, never fabricates missing prices, and degrades gracefully on blocked/CAPTCHA/offline pages.
 
+## D-012: Live deterministic wishlist matching
+- **Decision:** Evaluate captured deals against active wishlist items purely in memory using `DealMatcher` inside `HomeViewModel.combine(...)`. Discount percentage alone never makes an unrelated product relevant; excluded brands and non-negotiable attributes immediately reject; unverified prices stay `KEEP WATCHING`.
+- **Why:** Zero LLM cost, instant recalculation whenever preferences change, and no stale verdict cache in Room.
+
+

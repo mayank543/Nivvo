@@ -28,6 +28,13 @@
     <string name="home_enrich_action">Extract details</string>
     <string name="home_refresh_details_action">Refresh</string>
     <string name="home_enrich_saved">Product details updated</string>
+    <string name="home_filter_all">All (%1$d)</string>
+    <string name="home_filter_relevant">Relevant (%1$d)</string>
+    <string name="home_no_relevant_matches">No deals match your active wishlist yet. Scout stays quiet rather than pushing unrelated discounts.</string>
+    <string name="verdict_buy_now">Buy now</string>
+    <string name="verdict_worth_considering">Worth considering</string>
+    <string name="verdict_keep_watching">Keep watching</string>
+    <string name="verdict_not_relevant">Not relevant</string>
 
     <string name="wishlist_title">Wishlist</string>
     <string name="wishlist_empty_title">Your wishlist is empty</string>

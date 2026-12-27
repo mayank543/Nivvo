@@ -107,6 +107,7 @@ fun ScoutApp(
                 val viewModel: HomeViewModel = viewModel(
                     factory = HomeViewModel.factory(
                         dealRepository = dealRepository,
+                        wishlistRepository = wishlistRepository,
                         ingestRawDealUseCase = ingestRawDealUseCase,
                         productEnricher = productEnricher
                     )

@@ -1,7 +1,20 @@
 package com.example.scout.ui.home
 
+import com.example.scout.domain.model.DealEvaluation
 import com.example.scout.domain.model.ExtractedProduct
 import com.example.scout.domain.model.RawDealInput
+
+enum class DealFeedFilter {
+    ALL,
+    RELEVANT
+}
+
+data class DealFeedItem(
+    val deal: RawDealInput,
+    val enrichment: ExtractedProduct?,
+    val evaluation: DealEvaluation,
+    val isEnriching: Boolean
+)
 
 data class AddDealDraft(
     val title: String = "",
@@ -10,8 +23,22 @@ data class AddDealDraft(
 )
 
 data class HomeUiState(
-    val deals: List<RawDealInput> = emptyList(),
-    val enrichments: Map<String, ExtractedProduct> = emptyMap(),
-    val enrichingDealIds: Set<String> = emptySet(),
+    val allItems: List<DealFeedItem> = emptyList(),
+    val filter: DealFeedFilter = DealFeedFilter.ALL,
     val addDealDraft: AddDealDraft? = null
-)
+) {
+    val relevantCount: Int
+        get() = allItems.count { it.evaluation.verdict.isRelevant }
+
+    val visibleItems: List<DealFeedItem>
+        get() = when (filter) {
+            DealFeedFilter.ALL -> allItems
+            DealFeedFilter.RELEVANT -> allItems
+                .filter { it.evaluation.verdict.isRelevant }
+                .sortedWith(
+                    compareBy<DealFeedItem> { it.evaluation.verdict.sortOrder }
+                        .thenByDescending { it.evaluation.score }
+                        .thenByDescending { it.deal.receivedAtEpochMillis }
+                )
+        }
+}
