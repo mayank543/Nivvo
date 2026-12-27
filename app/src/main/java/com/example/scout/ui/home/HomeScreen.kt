@@ -1,6 +1,10 @@
 package com.example.scout.ui.home
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -24,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -34,10 +41,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
@@ -46,7 +56,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.scout.R
-import com.example.scout.domain.dedup.DealFingerprinter
 import com.example.scout.domain.model.DealEvaluation
 import com.example.scout.domain.model.DealFeedbackStatus
 import com.example.scout.domain.model.DealIngestionOutcome
@@ -72,6 +81,7 @@ fun HomeRoute(
     externalStatusMessage: String? = null,
     onExternalStatusShown: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -81,6 +91,7 @@ fun HomeRoute(
     val emptyLabel = stringResource(R.string.home_deal_empty)
     val emptyFieldError = stringResource(R.string.home_add_deal_error_empty)
     val enrichedLabel = stringResource(R.string.home_enrich_saved)
+    val openLinkError = stringResource(R.string.home_open_link_error)
 
     LaunchedEffect(externalStatusMessage) {
         if (externalStatusMessage != null) {
@@ -93,7 +104,19 @@ fun HomeRoute(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
         onFilterSelected = viewModel::selectFilter,
+        onSortSelected = viewModel::selectSort,
         onOpenWishlist = onOpenWishlist,
+        onOpenUrl = { url ->
+            val opened = runCatching {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            }.isSuccess
+            if (!opened) {
+                scope.launch { snackbarHostState.showSnackbar(openLinkError) }
+            }
+        },
         onAddDealClick = viewModel::openAddDealSheet,
         onAddDealDraftChange = viewModel::updateDraft,
         onAddDealSave = {
@@ -124,13 +147,15 @@ fun HomeRoute(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     uiState: HomeUiState,
     snackbarHostState: SnackbarHostState,
     onFilterSelected: (DealFeedFilter) -> Unit,
+    onSortSelected: (DealSortOption) -> Unit,
     onOpenWishlist: () -> Unit,
+    onOpenUrl: (String) -> Unit,
     onAddDealClick: () -> Unit,
     onAddDealDraftChange: ((AddDealDraft) -> AddDealDraft) -> Unit,
     onAddDealSave: () -> Unit,
@@ -140,6 +165,8 @@ fun HomeScreen(
     onDeleteDeal: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var sortMenuExpanded by remember { mutableStateOf(false) }
+
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -193,32 +220,83 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = uiState.filter == DealFeedFilter.ALL,
-                            onClick = { onFilterSelected(DealFeedFilter.ALL) },
-                            label = { Text(stringResource(R.string.home_filter_all, uiState.allItems.size)) }
-                        )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         FilterChip(
                             selected = uiState.filter == DealFeedFilter.RELEVANT,
                             onClick = { onFilterSelected(DealFeedFilter.RELEVANT) },
                             label = { Text(stringResource(R.string.home_filter_relevant, uiState.relevantCount)) }
                         )
+                        FilterChip(
+                            selected = uiState.filter == DealFeedFilter.ALL,
+                            onClick = { onFilterSelected(DealFeedFilter.ALL) },
+                            label = { Text(stringResource(R.string.home_filter_all, uiState.allItems.size)) }
+                        )
+                        Box {
+                            FilterChip(
+                                selected = false,
+                                onClick = { sortMenuExpanded = true },
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            R.string.home_sort_chip,
+                                            uiState.sortOption.label()
+                                        )
+                                    )
+                                }
+                            )
+                            DropdownMenu(
+                                expanded = sortMenuExpanded,
+                                onDismissRequest = { sortMenuExpanded = false }
+                            ) {
+                                DealSortOption.entries.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = if (option == uiState.sortOption) {
+                                                    "✓ ${option.label()}"
+                                                } else {
+                                                    option.label()
+                                                }
+                                            )
+                                        },
+                                        onClick = {
+                                            onSortSelected(option)
+                                            sortMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 uiState.bestBuyNow?.let { topPick ->
                     item(key = "best_match_banner") {
-                        BestMatchBanner(topPick)
+                        BestMatchBanner(
+                            item = topPick,
+                            onOpenUrl = onOpenUrl
+                        )
                     }
                 }
                 if (visible.isEmpty()) {
                     item {
-                        Text(
-                            text = stringResource(R.string.home_no_relevant_matches),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 24.dp, start = 4.dp, end = 4.dp)
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 24.dp, start = 4.dp, end = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.home_no_relevant_matches),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedButton(onClick = { onFilterSelected(DealFeedFilter.ALL) }) {
+                                Text(stringResource(R.string.home_show_all_button, uiState.allItems.size))
+                            }
+                        }
                     }
                 } else {
                     items(
@@ -227,6 +305,7 @@ fun HomeScreen(
                     ) { feedItem ->
                         CapturedDealCard(
                             item = feedItem,
+                            onOpenUrl = onOpenUrl,
                             onEnrich = { onEnrichDeal(feedItem.deal) },
                             onToggleFeedback = { status -> onToggleFeedback(feedItem, status) },
                             onDelete = { onDeleteDeal(feedItem.deal.id) }
@@ -251,6 +330,7 @@ fun HomeScreen(
 @Composable
 private fun CapturedDealCard(
     item: DealFeedItem,
+    onOpenUrl: (String) -> Unit,
     onEnrich: () -> Unit,
     onToggleFeedback: (DealFeedbackStatus) -> Unit,
     onDelete: () -> Unit
@@ -258,9 +338,8 @@ private fun CapturedDealCard(
     val deal = item.deal
     val enrichment = item.enrichment
     val evaluation = item.evaluation
-    val host = remember(deal.normalizedUrl, enrichment?.canonicalUrl) {
-        DealFingerprinter.displayHost(enrichment?.canonicalUrl ?: deal.normalizedUrl)
-    }
+    val openableUrl = item.openableUrl
+    val linkLabel = item.linkLabel
     val timestamp = remember(deal.receivedAtEpochMillis) {
         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
             .format(Date(deal.receivedAtEpochMillis))
@@ -279,7 +358,8 @@ private fun CapturedDealCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     VerdictBadge(evaluation.verdict)
                     Text(
@@ -298,33 +378,39 @@ private fun CapturedDealCard(
                 }
             }
 
+            // Clear product name first so the user instantly sees what the item is.
+            Text(
+                text = item.displayTitle,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            evaluation.matchedWishlistTitle?.let { wishlistName ->
+                Text(
+                    text = stringResource(R.string.home_for_wishlist_item, wishlistName),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+
             if (evaluation.reasons.isNotEmpty()) {
                 Text(
                     text = evaluation.explanation,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (evaluation.verdict.isRelevant) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp)
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-
-            val displayTitle = enrichment?.title ?: deal.rawTitle
-            if (!displayTitle.isNullOrBlank()) {
-                Text(
-                    text = displayTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(4.dp))
             }
 
             if (enrichment != null) {
+                Spacer(modifier = Modifier.height(6.dp))
                 PriceRow(enrichment)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -332,10 +418,14 @@ private fun CapturedDealCard(
                     modifier = Modifier.padding(top = 6.dp)
                 ) {
                     enrichment.brand?.let { InfoChip(it) }
+                    enrichment.category?.let { InfoChip(it) }
                     enrichment.retailer?.let { InfoChip(it) }
                     InfoChip("${enrichment.confidence.label()} confidence")
+                    if (evaluation.verdict.isRelevant && evaluation.score > 0) {
+                        InfoChip("Score ${evaluation.score}")
+                    }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = enrichment.provenance,
                     style = MaterialTheme.typography.bodySmall,
@@ -343,16 +433,19 @@ private fun CapturedDealCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
             }
 
-            Text(
-                text = deal.rawText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = if (enrichment != null) 2 else 3,
-                overflow = TextOverflow.Ellipsis
-            )
+            val showRawText = !deal.rawText.trim().equals(item.displayTitle.trim(), ignoreCase = true)
+            if (showRawText) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                Text(
+                    text = deal.rawText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
             Row(
@@ -360,20 +453,23 @@ private fun CapturedDealCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                if (host != null) {
+                if (openableUrl != null && linkLabel != null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onOpenUrl(openableUrl) }
+                            .padding(vertical = 8.dp, horizontal = 2.dp)
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_link),
-                            contentDescription = null,
+                            painter = painterResource(R.drawable.ic_open_in_new),
+                            contentDescription = stringResource(R.string.home_open_link_action),
                             modifier = Modifier.size(16.dp),
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = host,
+                            text = stringResource(R.string.home_open_link_label, linkLabel),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
@@ -430,14 +526,22 @@ private fun CapturedDealCard(
 }
 
 @Composable
-private fun BestMatchBanner(item: DealFeedItem) {
-    val displayTitle = item.enrichment?.title ?: item.deal.rawTitle ?: item.deal.rawText.take(60)
+private fun BestMatchBanner(
+    item: DealFeedItem,
+    onOpenUrl: (String) -> Unit
+) {
     val priceText = item.enrichment?.sellingPriceInr?.let { " • ${formatInr(it)}" }.orEmpty()
+    val url = item.openableUrl
 
     Surface(
         color = MaterialTheme.colorScheme.primaryContainer,
         shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (url != null) Modifier.clickable { onOpenUrl(url) }
+                else Modifier
+            )
     ) {
         Column(
             modifier = Modifier
@@ -457,7 +561,7 @@ private fun BestMatchBanner(item: DealFeedItem) {
                 VerdictBadge(item.evaluation.verdict)
             }
             Text(
-                text = "$displayTitle$priceText",
+                text = "${item.displayTitle}$priceText",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 maxLines = 2,
@@ -471,6 +575,25 @@ private fun BestMatchBanner(item: DealFeedItem) {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+            if (url != null && item.linkLabel != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_open_in_new),
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.home_open_link_label, item.linkLabel!!),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
             }
         }
     }
@@ -574,6 +697,14 @@ private fun DealSource.label(): String = when (this) {
     DealSource.NOTIFICATION -> stringResource(R.string.home_source_notification)
 }
 
+@Composable
+private fun DealSortOption.label(): String = when (this) {
+    DealSortOption.CONFIDENCE -> stringResource(R.string.sort_confidence)
+    DealSortOption.PRICE_LOW_TO_HIGH -> stringResource(R.string.sort_price_low)
+    DealSortOption.DISCOUNT_HIGH_TO_LOW -> stringResource(R.string.sort_discount_high)
+    DealSortOption.NEWEST -> stringResource(R.string.sort_newest)
+}
+
 private fun ExtractionConfidence.label(): String = when (this) {
     ExtractionConfidence.HIGH -> "High"
     ExtractionConfidence.MEDIUM -> "Medium"
@@ -597,6 +728,7 @@ private fun HomeScreenPopulatedPreview() {
         dealId = "1",
         title = "Nike Dri-FIT Running Shorts",
         brand = "Nike",
+        category = "Activewear",
         sellingPriceInr = 899.0,
         mrpInr = 1795.0,
         advertisedDiscountPercent = 50,
@@ -614,7 +746,6 @@ private fun HomeScreenPopulatedPreview() {
         matchedWishlistTitle = "Black Running Shorts",
         score = 95,
         reasons = listOf(
-            "Matches Black Running Shorts",
             "Nike (preferred)",
             "Within budget (₹899)",
             "50% off meets 30% target"
@@ -635,7 +766,9 @@ private fun HomeScreenPopulatedPreview() {
             ),
             snackbarHostState = remember { SnackbarHostState() },
             onFilterSelected = {},
+            onSortSelected = {},
             onOpenWishlist = {},
+            onOpenUrl = {},
             onAddDealClick = {},
             onAddDealDraftChange = {},
             onAddDealSave = {},

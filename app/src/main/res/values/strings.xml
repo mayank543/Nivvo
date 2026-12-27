@@ -30,6 +30,16 @@
     <string name="home_enrich_saved">Product details updated</string>
     <string name="home_filter_all">All (%1$d)</string>
     <string name="home_filter_relevant">Relevant (%1$d)</string>
+    <string name="home_sort_chip">Sort: %1$s ▾</string>
+    <string name="sort_confidence">Confidence</string>
+    <string name="sort_price_low">Price</string>
+    <string name="sort_discount_high">Discount</string>
+    <string name="sort_newest">Newest</string>
+    <string name="home_for_wishlist_item">For: %1$s</string>
+    <string name="home_open_link_action">Open product page</string>
+    <string name="home_open_link_label">Open %1$s</string>
+    <string name="home_open_link_error">Could not open that link on this device.</string>
+    <string name="home_show_all_button">Show all (%1$d)</string>
     <string name="home_best_match_title">Best match right now</string>
     <string name="home_no_relevant_matches">No deals match your active wishlist yet. Scout stays quiet rather than pushing unrelated discounts.</string>
     <string name="verdict_buy_now">Buy now</string>

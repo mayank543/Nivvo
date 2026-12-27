@@ -43,17 +43,25 @@ class HomeViewModel(
 
     private val addDealDraft = MutableStateFlow<AddDealDraft?>(null)
     private val enrichingDealIds = MutableStateFlow<Set<String>>(emptySet())
-    private val activeFilter = MutableStateFlow(DealFeedFilter.ALL)
+    private val activeFilter = MutableStateFlow(DealFeedFilter.RELEVANT)
+    private val activeSort = MutableStateFlow(DealSortOption.CONFIDENCE)
+
+    private data class UiControls(
+        val filter: DealFeedFilter,
+        val sortOption: DealSortOption,
+        val draft: AddDealDraft?,
+        val loadingIds: Set<String>
+    )
 
     val uiState: StateFlow<HomeUiState> = combine(
         dealRepository.observeRecent(),
         dealRepository.observeEnrichments(),
         wishlistRepository.observeAll(),
         feedbackRepository.observeAll(),
-        combine(activeFilter, addDealDraft, enrichingDealIds) { filter, draft, loading ->
-            Triple(filter, draft, loading)
+        combine(activeFilter, activeSort, addDealDraft, enrichingDealIds) { filter, sort, draft, loading ->
+            UiControls(filter, sort, draft, loading)
         }
-    ) { deals, enrichments, wishlist, feedbackMap, (filter, draft, loadingIds) ->
+    ) { deals, enrichments, wishlist, feedbackMap, controls ->
         val feedItems = deals.map { deal ->
             val enrichment = enrichments[deal.id]
             DealFeedItem(
@@ -61,13 +69,14 @@ class HomeViewModel(
                 enrichment = enrichment,
                 evaluation = DealMatcher.evaluate(deal, enrichment, wishlist),
                 feedbackStatus = feedbackMap[deal.id]?.status,
-                isEnriching = deal.id in loadingIds
+                isEnriching = deal.id in controls.loadingIds
             )
         }
         HomeUiState(
             allItems = feedItems,
-            filter = filter,
-            addDealDraft = draft
+            filter = controls.filter,
+            sortOption = controls.sortOption,
+            addDealDraft = controls.draft
         )
     }.stateIn(
         scope = viewModelScope,
@@ -77,6 +86,10 @@ class HomeViewModel(
 
     fun selectFilter(filter: DealFeedFilter) {
         activeFilter.value = filter
+    }
+
+    fun selectSort(sortOption: DealSortOption) {
+        activeSort.value = sortOption
     }
 
     fun openAddDealSheet() {
