@@ -8,6 +8,7 @@ import com.example.scout.domain.alerts.AlertDecision
 import com.example.scout.domain.alerts.AlertPolicy
 import com.example.scout.domain.dedup.DealFingerprinter
 import com.example.scout.domain.extraction.DealTextParser
+import com.example.scout.domain.extraction.PlatformSaleDetector
 import com.example.scout.domain.filtering.NoiseFilterPolicy
 import com.example.scout.domain.matching.DealMatcher
 import com.example.scout.domain.model.DealIngestionOutcome
@@ -121,10 +122,17 @@ class ScoutNotificationListenerService : NotificationListenerService() {
             )
             val previewParsed = DealTextParser.parse(previewDeal, now)
             val previewEval = DealMatcher.evaluate(previewDeal, previewParsed, wishlist)
-            val noiseReason = NoiseFilterPolicy.exclusionReason(previewDeal, previewParsed, previewEval, latestPrefs)
-            if (noiseReason != null) {
-                diagnostics.record(packageName, DiagnosticStatus.IGNORED, noiseReason)
-                return@launch
+            val liveSale = if (!previewEval.verdict.isRelevant) {
+                PlatformSaleDetector.detect(previewDeal, previewParsed)
+            } else {
+                null
+            }
+            if (liveSale == null) {
+                val noiseReason = NoiseFilterPolicy.exclusionReason(previewDeal, previewParsed, previewEval, latestPrefs)
+                if (noiseReason != null) {
+                    diagnostics.record(packageName, DiagnosticStatus.IGNORED, noiseReason)
+                    return@launch
+                }
             }
 
             val outcome = appContainer.ingestRawDealUseCase(

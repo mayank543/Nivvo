@@ -2,6 +2,7 @@ package com.example.scout.ui.home
 
 import com.example.scout.domain.dedup.DealFingerprinter
 import com.example.scout.domain.extraction.DealTextParser
+import com.example.scout.domain.extraction.PlatformSale
 import com.example.scout.domain.model.DealEvaluation
 import com.example.scout.domain.model.DealFeedbackStatus
 import com.example.scout.domain.model.ExtractedProduct
@@ -81,6 +82,7 @@ data class AddDealDraft(
 
 data class HomeUiState(
     val allItems: List<DealFeedItem> = emptyList(),
+    val liveSales: List<PlatformSale> = emptyList(),
     val hiddenNoiseCount: Int = 0,
     val filter: DealFeedFilter = DealFeedFilter.RELEVANT,
     val sortOption: DealSortOption = DealSortOption.CONFIDENCE,

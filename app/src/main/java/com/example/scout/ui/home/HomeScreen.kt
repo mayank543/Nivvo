@@ -2,6 +2,7 @@ package com.example.scout.ui.home
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -56,6 +60,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.scout.R
+import com.example.scout.domain.extraction.PlatformSale
 import com.example.scout.domain.model.DealEvaluation
 import com.example.scout.domain.model.DealFeedbackStatus
 import com.example.scout.domain.model.DealIngestionOutcome
@@ -144,6 +149,7 @@ fun HomeRoute(
             viewModel.toggleFeedback(item.deal.id, status, item.feedbackStatus)
         },
         onDeleteDeal = viewModel::deleteDeal,
+        onDismissLiveSale = viewModel::dismissLiveSale,
         modifier = modifier
     )
 }
@@ -164,7 +170,8 @@ fun HomeScreen(
     onEnrichDeal: (RawDealInput) -> Unit,
     onToggleFeedback: (DealFeedItem, DealFeedbackStatus) -> Unit,
     onDeleteDeal: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDismissLiveSale: (List<String>) -> Unit = {}
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
@@ -185,7 +192,7 @@ fun HomeScreen(
             }
         }
     ) { innerPadding ->
-        if (uiState.allItems.isEmpty() && uiState.hiddenNoiseCount == 0) {
+        if (uiState.allItems.isEmpty() && uiState.liveSales.isEmpty() && uiState.hiddenNoiseCount == 0) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -271,6 +278,15 @@ fun HomeScreen(
                                 }
                             }
                         }
+                    }
+                }
+                if (uiState.liveSales.isNotEmpty()) {
+                    item(key = "live_sales_strip") {
+                        LiveSalesStrip(
+                            sales = uiState.liveSales,
+                            onOpenUrl = onOpenUrl,
+                            onDismissSale = onDismissLiveSale
+                        )
                     }
                 }
                 uiState.bestBuyNow?.let { topPick ->
@@ -757,6 +773,177 @@ private fun formatInr(amount: Double): String {
     return if (amount == rounded.toDouble()) "₹$rounded" else "₹%.2f".format(amount)
 }
 
+private fun formatRelativeAgo(timestampMillis: Long, nowMillis: Long): String {
+    val diffMinutes = ((nowMillis - timestampMillis).coerceAtLeast(0L)) / 60_000L
+    return when {
+        diffMinutes < 1L -> "Just now"
+        diffMinutes < 60L -> "${diffMinutes}m ago"
+        diffMinutes < 24L * 60L -> "${diffMinutes / 60L}h ago"
+        else -> "${diffMinutes / (24L * 60L)}d ago"
+    }
+}
+
+@Composable
+private fun LiveSalesStrip(
+    sales: List<PlatformSale>,
+    onOpenUrl: (String) -> Unit,
+    onDismissSale: (List<String>) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .background(MaterialTheme.colorScheme.primary, CircleShape)
+            )
+            Text(
+                text = stringResource(R.string.home_live_sales_title, sales.size),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(items = sales, key = { it.id }) { sale ->
+                LiveSaleCard(
+                    sale = sale,
+                    onOpenUrl = onOpenUrl,
+                    onDismiss = { onDismissSale(sale.sourceDealIds) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveSaleCard(
+    sale: PlatformSale,
+    onOpenUrl: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val now = remember(sale.lastSeenEpochMillis) { System.currentTimeMillis() }
+    val seenText = remember(sale.lastSeenEpochMillis, now) {
+        formatRelativeAgo(sale.lastSeenEpochMillis, now)
+    }
+    val timeSummary = listOfNotNull(sale.timeWindow, seenText).joinToString(" • ")
+
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .width(244.dp)
+            .then(
+                if (sale.url != null) Modifier.clickable { onOpenUrl(sale.url) }
+                else Modifier
+            )
+    ) {
+        Column(
+            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = sale.platform,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (sale.updateCount > 1) {
+                        Text(
+                            text = stringResource(R.string.home_live_sale_updates, sale.updateCount),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = stringResource(R.string.home_live_sale_dismiss),
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+
+            if (sale.discountLabel != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primary,
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = sale.discountLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = sale.headline,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(end = 6.dp)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 6.dp, top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = timeSummary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (sale.url != null && sale.linkHost != null) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_open_in_new),
+                            contentDescription = null,
+                            modifier = Modifier.size(12.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = sale.linkHost,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DealSource.label(): String = when (this) {
     DealSource.SHARE_SHEET -> stringResource(R.string.home_source_shared)
@@ -821,6 +1008,34 @@ private fun HomeScreenPopulatedPreview() {
     ScoutTheme(dynamicColor = false) {
         HomeScreen(
             uiState = HomeUiState(
+                liveSales = listOf(
+                    PlatformSale(
+                        id = "platform:myntra",
+                        platform = "Myntra",
+                        headline = "End of Reason Sale",
+                        discountPercent = 75,
+                        discountLabel = "Up to 75% off",
+                        timeWindow = "Ends midnight",
+                        url = "https://www.myntra.com/eors",
+                        linkHost = "myntra.com",
+                        lastSeenEpochMillis = System.currentTimeMillis() - 12 * 60_000L,
+                        updateCount = 3,
+                        sourceDealIds = listOf("s1")
+                    ),
+                    PlatformSale(
+                        id = "platform:flipkart",
+                        platform = "Flipkart",
+                        headline = "Fashion Fest",
+                        discountPercent = 70,
+                        discountLabel = "Flat 50–70% off",
+                        timeWindow = "Today only",
+                        url = "https://fkrt.it/sale",
+                        linkHost = "fkrt.it",
+                        lastSeenEpochMillis = System.currentTimeMillis() - 2 * 3_600_000L,
+                        updateCount = 1,
+                        sourceDealIds = listOf("s2")
+                    )
+                ),
                 allItems = listOf(
                     DealFeedItem(
                         deal = deal,

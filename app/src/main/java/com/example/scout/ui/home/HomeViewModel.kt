@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.scout.data.alerts.ScoutNotifier
 import com.example.scout.domain.alerts.AlertDecision
 import com.example.scout.domain.alerts.AlertPolicy
+import com.example.scout.domain.extraction.PlatformSale
+import com.example.scout.domain.extraction.PlatformSaleDetector
 import com.example.scout.domain.extraction.ProductEnricher
 import com.example.scout.domain.filtering.NoiseFilterPolicy
 import com.example.scout.domain.ingestion.IngestRawDealUseCase
@@ -72,11 +74,22 @@ class HomeViewModel(
         }
     ) { deals, enrichments, wishlist, feedbackMap, controls ->
         val visibleItems = mutableListOf<DealFeedItem>()
+        val detectedSales = mutableListOf<PlatformSale>()
         var hiddenNoise = 0
+        val now = clock()
 
         for (deal in deals) {
             val enrichment = enrichments[deal.id]
             val evaluation = DealMatcher.evaluate(deal, enrichment, wishlist)
+
+            if (!evaluation.verdict.isRelevant) {
+                val sale = PlatformSaleDetector.detect(deal, enrichment)
+                if (sale != null) {
+                    detectedSales.add(sale)
+                    continue
+                }
+            }
+
             val noiseReason = NoiseFilterPolicy.exclusionReason(
                 deal = deal,
                 enrichment = enrichment,
@@ -98,8 +111,11 @@ class HomeViewModel(
             }
         }
 
+        val liveSales = PlatformSaleDetector.groupActiveSales(detectedSales, nowEpochMillis = now)
+
         HomeUiState(
             allItems = visibleItems,
+            liveSales = liveSales,
             hiddenNoiseCount = hiddenNoise,
             filter = controls.filter,
             sortOption = controls.sortOption,
@@ -201,6 +217,12 @@ class HomeViewModel(
     fun deleteDeal(id: String) {
         viewModelScope.launch {
             dealRepository.delete(id)
+        }
+    }
+
+    fun dismissLiveSale(dealIds: List<String>) {
+        viewModelScope.launch {
+            dealIds.forEach { dealRepository.delete(it) }
         }
     }
 
