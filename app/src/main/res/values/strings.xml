@@ -114,6 +114,16 @@
     <string name="settings_capture_toggle_subtitle">Only reads allowlisted apps locally. Personal Telegram chats are ignored unless they contain a link or deal signal.</string>
     <string name="settings_restricted_hint">Sideloaded app on Android 13+? If the toggle is blocked, open App info → ⋮ → Allow restricted settings first.</string>
     <string name="settings_retailers_title">Monitored Apps</string>
+    <string name="listener_setup_title">Connect Notification Listener</string>
+    <string name="listener_setup_step_1">1. Tap Enable Notification Access and turn on Scout Deal Listener.</string>
+    <string name="listener_setup_step_2">2. Greyed out on Android 13+? Tap Open App Info → ⋮ → Allow restricted settings first.</string>
+    <string name="listener_enable_button">Enable Notification Access</string>
+    <string name="listener_app_info_button">Open App Info</string>
+    <string name="listener_reconnect_title">Reconnect Listener</string>
+    <string name="listener_reconnect_message">Permission is granted, waiting for Android to bind Scout Deal Listener. Tap Reconnect now (or toggle it off and on once in system settings).</string>
+    <string name="listener_reconnect_button">Reconnect now</string>
+    <string name="listener_review_access_button">Review access</string>
+    <string name="listener_capture_off_hint">Connected — turn on Capture deal notifications below to start saving.</string>
     <string name="diagnostics_connected">Listener connected</string>
     <string name="diagnostics_disconnected">Listener not connected</string>
     <string name="diagnostics_counters">Seen %1$d • Captured %2$d</string>

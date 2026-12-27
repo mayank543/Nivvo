@@ -4,7 +4,6 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,12 +14,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -46,7 +47,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.scout.R
 import com.example.scout.data.ingestion.DiagnosticStatus
 import com.example.scout.data.ingestion.NotificationAccessHelper
-import com.example.scout.data.ingestion.NotificationDiagnosticEvent
 import com.example.scout.data.ingestion.NotificationDiagnostics
 import com.example.scout.data.ingestion.NotificationDiagnosticsState
 import com.example.scout.domain.model.AlertThreshold
@@ -82,8 +82,12 @@ fun SettingsRoute(
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        listenerAccessGranted = NotificationAccessHelper.isAccessGranted(context)
+        val granted = NotificationAccessHelper.isAccessGranted(context)
+        listenerAccessGranted = granted
         postNotificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        if (granted && !diagnosticsState.isListenerConnected) {
+            NotificationAccessHelper.requestRebind(context)
+        }
     }
 
     SettingsScreen(
@@ -92,9 +96,13 @@ fun SettingsRoute(
         postNotificationsAllowed = postNotificationsAllowed,
         diagnosticsState = diagnosticsState,
         onOpenNotificationSettings = {
-            runCatching {
-                context.startActivity(NotificationAccessHelper.createSettingsIntent())
-            }
+            NotificationAccessHelper.openNotificationListenerSettings(context)
+        },
+        onOpenAppInfo = {
+            NotificationAccessHelper.openAppInfoSettings(context)
+        },
+        onReconnectListener = {
+            NotificationAccessHelper.requestRebind(context)
         },
         onToggleNotificationIngestion = viewModel::setNotificationIngestionEnabled,
         onToggleAlerts = { enabled ->
@@ -119,6 +127,8 @@ fun SettingsScreen(
     postNotificationsAllowed: Boolean,
     diagnosticsState: NotificationDiagnosticsState,
     onOpenNotificationSettings: () -> Unit,
+    onOpenAppInfo: () -> Unit,
+    onReconnectListener: () -> Unit,
     onToggleNotificationIngestion: (Boolean) -> Unit,
     onToggleAlerts: (Boolean) -> Unit,
     onSelectAlertThreshold: (AlertThreshold) -> Unit,
@@ -142,31 +152,16 @@ fun SettingsScreen(
         ) {
             item {
                 SectionHeader(text = stringResource(R.string.settings_sources_section))
-                ListItem(
-                    headlineContent = { Text(text = stringResource(R.string.settings_notifications_title)) },
-                    supportingContent = {
-                        Text(
-                            text = stringResource(
-                                if (notificationAccessGranted) R.string.settings_notifications_granted
-                                else R.string.settings_notifications_missing
-                            ),
-                            color = if (notificationAccessGranted) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    },
-                    modifier = Modifier.clickable(onClick = onOpenNotificationSettings)
+                ListenerSetupAndDiagnosticsCard(
+                    notificationAccessGranted = notificationAccessGranted,
+                    captureToggleEnabled = preferences.notificationIngestionEnabled,
+                    state = diagnosticsState,
+                    onEnableAccess = onOpenNotificationSettings,
+                    onOpenAppInfo = onOpenAppInfo,
+                    onReconnect = onReconnectListener,
+                    onClear = onClearDiagnostics,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
-                if (!notificationAccessGranted) {
-                    Text(
-                        text = stringResource(R.string.settings_restricted_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
-                }
                 ListItem(
                     headlineContent = { Text(text = stringResource(R.string.settings_capture_toggle_title)) },
                     supportingContent = { Text(text = stringResource(R.string.settings_capture_toggle_subtitle)) },
@@ -176,11 +171,6 @@ fun SettingsScreen(
                             onCheckedChange = onToggleNotificationIngestion
                         )
                     }
-                )
-                ListenerDiagnosticsCard(
-                    state = diagnosticsState,
-                    onClear = onClearDiagnostics,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 SectionHeader(text = stringResource(R.string.settings_alerts_section))
@@ -254,9 +244,15 @@ fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ListenerDiagnosticsCard(
+private fun ListenerSetupAndDiagnosticsCard(
+    notificationAccessGranted: Boolean,
+    captureToggleEnabled: Boolean,
     state: NotificationDiagnosticsState,
+    onEnableAccess: () -> Unit,
+    onOpenAppInfo: () -> Unit,
+    onReconnect: () -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -264,104 +260,154 @@ private fun ListenerDiagnosticsCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        color = if (state.isListenerConnected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
-                        shape = MaterialTheme.shapes.small
-                    ) {
-                        Text(
-                            text = stringResource(
-                                if (state.isListenerConnected) R.string.diagnostics_connected
-                                else R.string.diagnostics_disconnected
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (state.isListenerConnected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
+            when {
+                !notificationAccessGranted -> {
                     Text(
-                        text = stringResource(
-                            R.string.diagnostics_counters,
-                            state.totalSeen,
-                            state.totalCaptured
-                        ),
+                        text = stringResource(R.string.listener_setup_title),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.listener_setup_step_1),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-                if (state.recentEvents.isNotEmpty()) {
-                    TextButton(onClick = onClear) {
-                        Text(stringResource(R.string.diagnostics_clear))
+                    Text(
+                        text = stringResource(R.string.listener_setup_step_2),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(onClick = onEnableAccess) {
+                            Text(stringResource(R.string.listener_enable_button))
+                        }
+                        OutlinedButton(onClick = onOpenAppInfo) {
+                            Text(stringResource(R.string.listener_app_info_button))
+                        }
                     }
                 }
-            }
-
-            if (state.recentEvents.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.diagnostics_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                state.recentEvents.take(5).forEach { event ->
-                    val timeLabel = remember(event.timestampEpochMillis) {
-                        DateFormat.getTimeInstance(DateFormat.SHORT)
-                            .format(Date(event.timestampEpochMillis))
+                !state.isListenerConnected -> {
+                    Text(
+                        text = stringResource(R.string.listener_reconnect_title),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.listener_reconnect_message),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(onClick = onReconnect) {
+                            Text(stringResource(R.string.listener_reconnect_button))
+                        }
+                        TextButton(onClick = onEnableAccess) {
+                            Text(stringResource(R.string.listener_review_access_button))
+                        }
                     }
+                }
+                else -> {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = MaterialTheme.shapes.small
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.diagnostics_connected),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
                             Text(
-                                text = "${event.appLabel} • $timeLabel",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = event.reason,
+                                text = stringResource(
+                                    R.string.diagnostics_counters,
+                                    state.totalSeen,
+                                    state.totalCaptured
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        if (state.recentEvents.isNotEmpty()) {
+                            TextButton(onClick = onClear) {
+                                Text(stringResource(R.string.diagnostics_clear))
+                            }
+                        }
+                    }
+
+                    if (!captureToggleEnabled) {
                         Text(
-                            text = when (event.status) {
-                                DiagnosticStatus.CAPTURED -> stringResource(R.string.diagnostics_status_captured)
-                                DiagnosticStatus.DUPLICATE -> stringResource(R.string.diagnostics_status_duplicate)
-                                DiagnosticStatus.IGNORED -> stringResource(R.string.diagnostics_status_ignored)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (event.status == DiagnosticStatus.CAPTURED) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(start = 8.dp)
+                            text = stringResource(R.string.listener_capture_off_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
                         )
+                    }
+
+                    if (state.recentEvents.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.diagnostics_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        state.recentEvents.take(5).forEach { event ->
+                            val timeLabel = remember(event.timestampEpochMillis) {
+                                DateFormat.getTimeInstance(DateFormat.SHORT)
+                                    .format(Date(event.timestampEpochMillis))
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${event.appLabel} • $timeLabel",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = event.reason,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = when (event.status) {
+                                        DiagnosticStatus.CAPTURED -> stringResource(R.string.diagnostics_status_captured)
+                                        DiagnosticStatus.DUPLICATE -> stringResource(R.string.diagnostics_status_duplicate)
+                                        DiagnosticStatus.IGNORED -> stringResource(R.string.diagnostics_status_ignored)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (event.status == DiagnosticStatus.CAPTURED) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(start = 8.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -386,27 +432,16 @@ private fun SectionHeader(text: String) {
 
 @Preview(showBackground = true)
 @Composable
-private fun SettingsScreenPreview() {
-    val sampleEvents = listOf(
-        NotificationDiagnosticEvent(1L, "Telegram", "org.telegram.messenger", DiagnosticStatus.CAPTURED, "Saved to Home", 1_766_820_000_000L),
-        NotificationDiagnosticEvent(2L, "Myntra", "com.myntra.android", DiagnosticStatus.DUPLICATE, "Duplicate skipped", 1_766_819_900_000L),
-        NotificationDiagnosticEvent(3L, "Telegram", "org.telegram.messenger", DiagnosticStatus.IGNORED, "No link or deal signal (personal chat)", 1_766_819_800_000L)
-    )
+private fun SettingsScreenSetupNeededPreview() {
     ScoutTheme(dynamicColor = false) {
         SettingsScreen(
-            preferences = UserPreferences(
-                notificationIngestionEnabled = true,
-                alertsEnabled = true
-            ),
-            notificationAccessGranted = true,
-            postNotificationsAllowed = true,
-            diagnosticsState = NotificationDiagnosticsState(
-                isListenerConnected = true,
-                totalSeen = 3,
-                totalCaptured = 1,
-                recentEvents = sampleEvents
-            ),
+            preferences = UserPreferences(),
+            notificationAccessGranted = false,
+            postNotificationsAllowed = false,
+            diagnosticsState = NotificationDiagnosticsState(),
             onOpenNotificationSettings = {},
+            onOpenAppInfo = {},
+            onReconnectListener = {},
             onToggleNotificationIngestion = {},
             onToggleAlerts = {},
             onSelectAlertThreshold = {},
