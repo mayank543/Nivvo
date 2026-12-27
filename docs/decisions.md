@@ -45,3 +45,8 @@ Concise record of architectural and product decisions made while building Scout.
 ## D-010: Privacy-first `NotificationListenerService`
 - **Decision:** Declare `ScoutNotificationListenerService` with `android:exported="false"` and `BIND_NOTIFICATION_LISTENER_SERVICE`. Reject disabled ingestion and non-allowlisted packages before reading notification extras; require a URL or deal/price signal for Telegram notifications so personal chats are ignored; skip transactional order/OTP alerts from shopping apps.
 - **Why:** Keeps personal notification content untouched, avoids logging/network transmission, and minimizes battery/CPU overhead.
+
+## D-011: Dependency-free product extraction and Room v3 `deal_enrichments`
+- **Decision:** Extract product facts on explicit user action (**Extract details**) in order: JSON-LD (`schema.org/Product` via a minimal RFC 8259 parser with zero extra deps) → Open Graph metadata → INR heuristic text parser. Persist results in a separate `deal_enrichments` table (Room `MIGRATION_2_3`, `ON DELETE CASCADE`) with explicit source, confidence, and provenance.
+- **Why:** Avoids surprise background network/battery drain, keeps raw deal messages immutable, never fabricates missing prices, and degrades gracefully on blocked/CAPTCHA/offline pages.
+

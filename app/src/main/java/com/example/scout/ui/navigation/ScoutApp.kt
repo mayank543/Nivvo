@@ -26,8 +26,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.scout.ScoutApplication
+import com.example.scout.data.extraction.HttpProductPageFetcher
 import com.example.scout.data.repository.InMemoryDealRepository
 import com.example.scout.data.repository.InMemoryWishlistRepository
+import com.example.scout.domain.extraction.ProductEnricher
 import com.example.scout.domain.ingestion.IngestRawDealUseCase
 import com.example.scout.domain.model.UserPreferences
 import com.example.scout.domain.repository.DealRepository
@@ -51,6 +53,7 @@ fun ScoutApp(
     wishlistRepository: WishlistRepository = rememberDefaultWishlistRepository(),
     dealRepository: DealRepository = rememberDefaultDealRepository(),
     ingestRawDealUseCase: IngestRawDealUseCase = rememberDefaultIngestUseCase(dealRepository),
+    productEnricher: ProductEnricher = rememberDefaultProductEnricher(),
     userPreferencesRepository: UserPreferencesRepository = rememberDefaultPreferencesRepository(),
     externalStatusMessage: String? = null,
     onExternalStatusShown: () -> Unit = {}
@@ -102,7 +105,11 @@ fun ScoutApp(
         ) {
             composable(ScoutDestination.HOME.route) {
                 val viewModel: HomeViewModel = viewModel(
-                    factory = HomeViewModel.factory(dealRepository, ingestRawDealUseCase)
+                    factory = HomeViewModel.factory(
+                        dealRepository = dealRepository,
+                        ingestRawDealUseCase = ingestRawDealUseCase,
+                        productEnricher = productEnricher
+                    )
                 )
                 HomeRoute(
                     viewModel = viewModel,
@@ -149,6 +156,14 @@ private fun rememberDefaultIngestUseCase(dealRepository: DealRepository): Ingest
     val app = LocalContext.current.applicationContext as? ScoutApplication
     return remember(app, dealRepository) {
         app?.appContainer?.ingestRawDealUseCase ?: IngestRawDealUseCase(dealRepository)
+    }
+}
+
+@Composable
+private fun rememberDefaultProductEnricher(): ProductEnricher {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app) {
+        app?.appContainer?.productEnricher ?: ProductEnricher(HttpProductPageFetcher())
     }
 }
 

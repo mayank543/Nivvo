@@ -2,6 +2,8 @@ package com.example.scout.ui.home
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,9 +15,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -43,11 +48,16 @@ import com.example.scout.R
 import com.example.scout.domain.dedup.DealFingerprinter
 import com.example.scout.domain.model.DealIngestionOutcome
 import com.example.scout.domain.model.DealSource
+import com.example.scout.domain.model.EnrichmentOutcome
+import com.example.scout.domain.model.ExtractedProduct
+import com.example.scout.domain.model.ExtractionConfidence
+import com.example.scout.domain.model.ExtractionSource
 import com.example.scout.domain.model.RawDealInput
 import com.example.scout.ui.components.EmptyStateView
 import com.example.scout.ui.theme.ScoutTheme
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 @Composable
@@ -66,6 +76,7 @@ fun HomeRoute(
     val duplicateLabel = stringResource(R.string.home_deal_duplicate)
     val emptyLabel = stringResource(R.string.home_deal_empty)
     val emptyFieldError = stringResource(R.string.home_add_deal_error_empty)
+    val enrichedLabel = stringResource(R.string.home_enrich_saved)
 
     LaunchedEffect(externalStatusMessage) {
         if (externalStatusMessage != null) {
@@ -91,6 +102,15 @@ fun HomeRoute(
             }
         },
         onAddDealDismiss = viewModel::dismissAddDealSheet,
+        onEnrichDeal = { deal ->
+            viewModel.enrichDeal(deal) { outcome ->
+                val message = when (outcome) {
+                    is EnrichmentOutcome.Enriched -> enrichedLabel
+                    is EnrichmentOutcome.NoData -> outcome.reason
+                }
+                scope.launch { snackbarHostState.showSnackbar(message) }
+            }
+        },
         onDeleteDeal = viewModel::deleteDeal,
         modifier = modifier
     )
@@ -106,6 +126,7 @@ fun HomeScreen(
     onAddDealDraftChange: ((AddDealDraft) -> AddDealDraft) -> Unit,
     onAddDealSave: () -> Unit,
     onAddDealDismiss: () -> Unit,
+    onEnrichDeal: (RawDealInput) -> Unit,
     onDeleteDeal: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -174,6 +195,9 @@ fun HomeScreen(
                 ) { deal ->
                     CapturedDealCard(
                         deal = deal,
+                        enrichment = uiState.enrichments[deal.id],
+                        isEnriching = deal.id in uiState.enrichingDealIds,
+                        onEnrich = { onEnrichDeal(deal) },
                         onDelete = { onDeleteDeal(deal.id) }
                     )
                 }
@@ -191,12 +215,18 @@ fun HomeScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CapturedDealCard(
     deal: RawDealInput,
+    enrichment: ExtractedProduct?,
+    isEnriching: Boolean,
+    onEnrich: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val host = remember(deal.normalizedUrl) { DealFingerprinter.displayHost(deal.normalizedUrl) }
+    val host = remember(deal.normalizedUrl, enrichment?.canonicalUrl) {
+        DealFingerprinter.displayHost(enrichment?.canonicalUrl ?: deal.normalizedUrl)
+    }
     val timestamp = remember(deal.receivedAtEpochMillis) {
         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
             .format(Date(deal.receivedAtEpochMillis))
@@ -242,9 +272,10 @@ private fun CapturedDealCard(
                 }
             }
 
-            if (!deal.rawTitle.isNullOrBlank()) {
+            val displayTitle = enrichment?.title ?: deal.rawTitle
+            if (!displayTitle.isNullOrBlank()) {
                 Text(
-                    text = deal.rawTitle,
+                    text = displayTitle,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -252,35 +283,139 @@ private fun CapturedDealCard(
                 Spacer(modifier = Modifier.height(4.dp))
             }
 
+            if (enrichment != null) {
+                PriceRow(enrichment)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 6.dp)
+                ) {
+                    enrichment.brand?.let { InfoChip(it) }
+                    enrichment.retailer?.let { InfoChip(it) }
+                    InfoChip("${enrichment.confidence.label()} confidence")
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = enrichment.provenance,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+            }
+
             Text(
                 text = deal.rawText,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3,
+                maxLines = if (enrichment != null) 2 else 3,
                 overflow = TextOverflow.Ellipsis
             )
 
-            if (host != null) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_link),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.primary
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                if (host != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_link),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = host,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+
+                if (isEnriching) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .padding(end = 12.dp)
+                            .size(18.dp),
+                        strokeWidth = 2.dp
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = host,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                } else {
+                    TextButton(onClick = onEnrich) {
+                        Text(
+                            text = stringResource(
+                                if (enrichment == null) R.string.home_enrich_action
+                                else R.string.home_refresh_details_action
+                            )
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun PriceRow(product: ExtractedProduct) {
+    if (product.sellingPriceInr == null && product.mrpInr == null && product.advertisedDiscountPercent == null) {
+        return
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        product.sellingPriceInr?.let { price ->
+            Text(
+                text = formatInr(price),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        product.mrpInr?.let { mrp ->
+            Text(
+                text = formatInr(mrp),
+                style = MaterialTheme.typography.bodySmall.copy(textDecoration = TextDecoration.LineThrough),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        product.advertisedDiscountPercent?.let { discount ->
+            Text(
+                text = "$discount% off",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.tertiary
+            )
+        }
+    }
+}
+
+@Composable
+private fun InfoChip(label: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = MaterialTheme.shapes.small
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+private fun formatInr(amount: Double): String {
+    val rounded = amount.roundToInt()
+    return if (amount == rounded.toDouble()) "₹$rounded" else "₹%.2f".format(amount)
 }
 
 @Composable
@@ -290,37 +425,52 @@ private fun DealSource.label(): String = when (this) {
     DealSource.NOTIFICATION -> stringResource(R.string.home_source_notification)
 }
 
+private fun ExtractionConfidence.label(): String = when (this) {
+    ExtractionConfidence.HIGH -> "High"
+    ExtractionConfidence.MEDIUM -> "Medium"
+    ExtractionConfidence.LOW -> "Low"
+}
+
 @Preview(showBackground = true)
 @Composable
 private fun HomeScreenPopulatedPreview() {
-    val deals = listOf(
-        RawDealInput(
-            id = "1",
-            source = DealSource.SHARE_SHEET,
-            rawTitle = "Running shorts offer",
-            rawText = "Check this deal: https://www.decathlon.in/p/running-shorts-123",
-            extractedUrl = "https://www.decathlon.in/p/running-shorts-123",
-            normalizedUrl = "https://www.decathlon.in/p/running-shorts-123",
-            fingerprint = "abc",
-            receivedAtEpochMillis = 1_766_820_000_000L
-        ),
-        RawDealInput(
-            id = "2",
-            source = DealSource.MANUAL,
-            rawText = "Saw stainless steel bottle price drop mentioned in Telegram group",
-            fingerprint = "def",
-            receivedAtEpochMillis = 1_766_810_000_000L
-        )
+    val deal = RawDealInput(
+        id = "1",
+        source = DealSource.NOTIFICATION,
+        rawTitle = "Running shorts offer",
+        rawText = "Nike Dri-FIT shorts @ ₹899 MRP ₹1,795 https://www.decathlon.in/p/running-shorts-123",
+        extractedUrl = "https://www.decathlon.in/p/running-shorts-123",
+        normalizedUrl = "https://www.decathlon.in/p/running-shorts-123",
+        fingerprint = "abc",
+        receivedAtEpochMillis = 1_766_820_000_000L
+    )
+    val enrichment = ExtractedProduct(
+        dealId = "1",
+        title = "Nike Dri-FIT Running Shorts",
+        brand = "Nike",
+        sellingPriceInr = 899.0,
+        mrpInr = 1795.0,
+        advertisedDiscountPercent = 50,
+        retailer = "Decathlon India",
+        canonicalUrl = "https://www.decathlon.in/p/running-shorts-123",
+        source = ExtractionSource.JSON_LD,
+        confidence = ExtractionConfidence.HIGH,
+        provenance = "JSON-LD product schema",
+        extractedAtEpochMillis = 1_766_820_100_000L
     )
     ScoutTheme(dynamicColor = false) {
         HomeScreen(
-            uiState = HomeUiState(deals = deals),
+            uiState = HomeUiState(
+                deals = listOf(deal),
+                enrichments = mapOf("1" to enrichment)
+            ),
             snackbarHostState = remember { SnackbarHostState() },
             onOpenWishlist = {},
             onAddDealClick = {},
             onAddDealDraftChange = {},
             onAddDealSave = {},
             onAddDealDismiss = {},
+            onEnrichDeal = {},
             onDeleteDeal = {}
         )
     }

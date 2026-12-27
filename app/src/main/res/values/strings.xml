@@ -25,6 +25,9 @@
     <string name="home_deal_saved">Deal captured</string>
     <string name="home_deal_duplicate">Already captured (duplicate skipped)</string>
     <string name="home_deal_empty">Nothing to capture in that share</string>
+    <string name="home_enrich_action">Extract details</string>
+    <string name="home_refresh_details_action">Refresh</string>
+    <string name="home_enrich_saved">Product details updated</string>
 
     <string name="wishlist_title">Wishlist</string>
     <string name="wishlist_empty_title">Your wishlist is empty</string>

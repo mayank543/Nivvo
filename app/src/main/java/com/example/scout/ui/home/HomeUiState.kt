@@ -1,5 +1,6 @@
 package com.example.scout.ui.home
 
+import com.example.scout.domain.model.ExtractedProduct
 import com.example.scout.domain.model.RawDealInput
 
 data class AddDealDraft(
@@ -10,5 +11,7 @@ data class AddDealDraft(
 
 data class HomeUiState(
     val deals: List<RawDealInput> = emptyList(),
+    val enrichments: Map<String, ExtractedProduct> = emptyMap(),
+    val enrichingDealIds: Set<String> = emptySet(),
     val addDealDraft: AddDealDraft? = null
 )

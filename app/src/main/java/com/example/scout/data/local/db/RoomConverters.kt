@@ -2,6 +2,8 @@ package com.example.scout.data.local.db
 
 import androidx.room.TypeConverter
 import com.example.scout.domain.model.DealSource
+import com.example.scout.domain.model.ExtractionConfidence
+import com.example.scout.domain.model.ExtractionSource
 import com.example.scout.domain.model.WishlistPriority
 
 class RoomConverters {
@@ -25,4 +27,18 @@ class RoomConverters {
     @TypeConverter
     fun decodeDealSource(name: String): DealSource =
         DealSource.entries.firstOrNull { it.name == name } ?: DealSource.MANUAL
+
+    @TypeConverter
+    fun encodeExtractionSource(source: ExtractionSource): String = source.name
+
+    @TypeConverter
+    fun decodeExtractionSource(name: String): ExtractionSource =
+        ExtractionSource.entries.firstOrNull { it.name == name } ?: ExtractionSource.TEXT_HEURISTIC
+
+    @TypeConverter
+    fun encodeExtractionConfidence(confidence: ExtractionConfidence): String = confidence.name
+
+    @TypeConverter
+    fun decodeExtractionConfidence(name: String): ExtractionConfidence =
+        ExtractionConfidence.entries.firstOrNull { it.name == name } ?: ExtractionConfidence.LOW
 }
