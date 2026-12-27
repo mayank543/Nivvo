@@ -1,6 +1,7 @@
 package com.example.scout.data.local.db
 
 import androidx.room.TypeConverter
+import com.example.scout.domain.model.DealFeedbackStatus
 import com.example.scout.domain.model.DealSource
 import com.example.scout.domain.model.ExtractionConfidence
 import com.example.scout.domain.model.ExtractionSource
@@ -41,4 +42,11 @@ class RoomConverters {
     @TypeConverter
     fun decodeExtractionConfidence(name: String): ExtractionConfidence =
         ExtractionConfidence.entries.firstOrNull { it.name == name } ?: ExtractionConfidence.LOW
+
+    @TypeConverter
+    fun encodeFeedbackStatus(status: DealFeedbackStatus): String = status.name
+
+    @TypeConverter
+    fun decodeFeedbackStatus(name: String): DealFeedbackStatus =
+        DealFeedbackStatus.entries.firstOrNull { it.name == name } ?: DealFeedbackStatus.SAVED
 }

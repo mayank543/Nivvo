@@ -27,17 +27,22 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.scout.ScoutApplication
 import com.example.scout.data.extraction.HttpProductPageFetcher
+import com.example.scout.data.repository.InMemoryDealFeedbackRepository
 import com.example.scout.data.repository.InMemoryDealRepository
+import com.example.scout.data.repository.InMemoryPriceHistoryRepository
 import com.example.scout.data.repository.InMemoryWishlistRepository
 import com.example.scout.domain.extraction.ProductEnricher
 import com.example.scout.domain.ingestion.IngestRawDealUseCase
 import com.example.scout.domain.model.UserPreferences
+import com.example.scout.domain.repository.DealFeedbackRepository
 import com.example.scout.domain.repository.DealRepository
+import com.example.scout.domain.repository.PriceHistoryRepository
 import com.example.scout.domain.repository.UserPreferencesRepository
 import com.example.scout.domain.repository.WishlistRepository
 import com.example.scout.ui.home.HomeRoute
 import com.example.scout.ui.home.HomeViewModel
-import com.example.scout.ui.intelligence.PriceIntelligenceScreen
+import com.example.scout.ui.intelligence.PriceIntelligenceRoute
+import com.example.scout.ui.intelligence.PriceIntelligenceViewModel
 import com.example.scout.ui.settings.SettingsRoute
 import com.example.scout.ui.settings.SettingsViewModel
 import com.example.scout.ui.theme.ScoutTheme
@@ -52,6 +57,8 @@ fun ScoutApp(
     navController: NavHostController = rememberNavController(),
     wishlistRepository: WishlistRepository = rememberDefaultWishlistRepository(),
     dealRepository: DealRepository = rememberDefaultDealRepository(),
+    priceHistoryRepository: PriceHistoryRepository = rememberDefaultPriceHistoryRepository(),
+    dealFeedbackRepository: DealFeedbackRepository = rememberDefaultFeedbackRepository(),
     ingestRawDealUseCase: IngestRawDealUseCase = rememberDefaultIngestUseCase(dealRepository),
     productEnricher: ProductEnricher = rememberDefaultProductEnricher(),
     userPreferencesRepository: UserPreferencesRepository = rememberDefaultPreferencesRepository(),
@@ -108,6 +115,8 @@ fun ScoutApp(
                     factory = HomeViewModel.factory(
                         dealRepository = dealRepository,
                         wishlistRepository = wishlistRepository,
+                        priceHistoryRepository = priceHistoryRepository,
+                        feedbackRepository = dealFeedbackRepository,
                         ingestRawDealUseCase = ingestRawDealUseCase,
                         productEnricher = productEnricher
                     )
@@ -128,7 +137,10 @@ fun ScoutApp(
                 WishlistRoute(viewModel = viewModel)
             }
             composable(ScoutDestination.INTELLIGENCE.route) {
-                PriceIntelligenceScreen()
+                val viewModel: PriceIntelligenceViewModel = viewModel(
+                    factory = PriceIntelligenceViewModel.factory(priceHistoryRepository)
+                )
+                PriceIntelligenceRoute(viewModel = viewModel)
             }
             composable(ScoutDestination.SETTINGS.route) {
                 val viewModel: SettingsViewModel = viewModel(
@@ -150,6 +162,22 @@ private fun rememberDefaultWishlistRepository(): WishlistRepository {
 private fun rememberDefaultDealRepository(): DealRepository {
     val app = LocalContext.current.applicationContext as? ScoutApplication
     return remember(app) { app?.appContainer?.dealRepository ?: InMemoryDealRepository() }
+}
+
+@Composable
+private fun rememberDefaultPriceHistoryRepository(): PriceHistoryRepository {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app) {
+        app?.appContainer?.priceHistoryRepository ?: InMemoryPriceHistoryRepository()
+    }
+}
+
+@Composable
+private fun rememberDefaultFeedbackRepository(): DealFeedbackRepository {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app) {
+        app?.appContainer?.dealFeedbackRepository ?: InMemoryDealFeedbackRepository()
+    }
 }
 
 @Composable

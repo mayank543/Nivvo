@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.scout.R
 import com.example.scout.domain.dedup.DealFingerprinter
 import com.example.scout.domain.model.DealEvaluation
+import com.example.scout.domain.model.DealFeedbackStatus
 import com.example.scout.domain.model.DealIngestionOutcome
 import com.example.scout.domain.model.DealSource
 import com.example.scout.domain.model.EnrichmentOutcome
@@ -115,6 +116,9 @@ fun HomeRoute(
                 scope.launch { snackbarHostState.showSnackbar(message) }
             }
         },
+        onToggleFeedback = { item, status ->
+            viewModel.toggleFeedback(item.deal.id, status, item.feedbackStatus)
+        },
         onDeleteDeal = viewModel::deleteDeal,
         modifier = modifier
     )
@@ -132,6 +136,7 @@ fun HomeScreen(
     onAddDealSave: () -> Unit,
     onAddDealDismiss: () -> Unit,
     onEnrichDeal: (RawDealInput) -> Unit,
+    onToggleFeedback: (DealFeedItem, DealFeedbackStatus) -> Unit,
     onDeleteDeal: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -218,6 +223,7 @@ fun HomeScreen(
                         CapturedDealCard(
                             item = feedItem,
                             onEnrich = { onEnrichDeal(feedItem.deal) },
+                            onToggleFeedback = { status -> onToggleFeedback(feedItem, status) },
                             onDelete = { onDeleteDeal(feedItem.deal.id) }
                         )
                     }
@@ -241,6 +247,7 @@ fun HomeScreen(
 private fun CapturedDealCard(
     item: DealFeedItem,
     onEnrich: () -> Unit,
+    onToggleFeedback: (DealFeedbackStatus) -> Unit,
     onDelete: () -> Unit
 ) {
     val deal = item.deal
@@ -388,6 +395,29 @@ private fun CapturedDealCard(
                             )
                         )
                     }
+                }
+            }
+
+            if (evaluation.verdict.isRelevant || item.feedbackStatus != null) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 4.dp)
+                ) {
+                    FilterChip(
+                        selected = item.feedbackStatus == DealFeedbackStatus.SAVED,
+                        onClick = { onToggleFeedback(DealFeedbackStatus.SAVED) },
+                        label = { Text(stringResource(R.string.feedback_saved)) }
+                    )
+                    FilterChip(
+                        selected = item.feedbackStatus == DealFeedbackStatus.PURCHASED,
+                        onClick = { onToggleFeedback(DealFeedbackStatus.PURCHASED) },
+                        label = { Text(stringResource(R.string.feedback_purchased)) }
+                    )
+                    FilterChip(
+                        selected = item.feedbackStatus == DealFeedbackStatus.DISMISSED,
+                        onClick = { onToggleFeedback(DealFeedbackStatus.DISMISSED) },
+                        label = { Text(stringResource(R.string.feedback_dismissed)) }
+                    )
                 }
             }
         }
@@ -538,27 +568,15 @@ private fun HomeScreenPopulatedPreview() {
             "50% off meets 30% target"
         )
     )
-    val unrelated = RawDealInput(
-        id = "2",
-        source = DealSource.NOTIFICATION,
-        rawTitle = "Bluetooth speaker 70% off",
-        rawText = "Big audio sale today",
-        fingerprint = "def",
-        receivedAtEpochMillis = 1_766_810_000_000L
-    )
     ScoutTheme(dynamicColor = false) {
         HomeScreen(
             uiState = HomeUiState(
                 allItems = listOf(
-                    DealFeedItem(deal, enrichment, evaluation, isEnriching = false),
                     DealFeedItem(
-                        deal = unrelated,
-                        enrichment = null,
-                        evaluation = DealEvaluation(
-                            dealId = "2",
-                            verdict = OpportunityVerdict.NOT_RELEVANT,
-                            reasons = listOf("Does not match any active wishlist item")
-                        ),
+                        deal = deal,
+                        enrichment = enrichment,
+                        evaluation = evaluation,
+                        feedbackStatus = DealFeedbackStatus.SAVED,
                         isEnriching = false
                     )
                 )
@@ -571,6 +589,7 @@ private fun HomeScreenPopulatedPreview() {
             onAddDealSave = {},
             onAddDealDismiss = {},
             onEnrichDeal = {},
+            onToggleFeedback = { _, _ -> },
             onDeleteDeal = {}
         )
     }

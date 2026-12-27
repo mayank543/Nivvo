@@ -35,6 +35,9 @@
     <string name="verdict_worth_considering">Worth considering</string>
     <string name="verdict_keep_watching">Keep watching</string>
     <string name="verdict_not_relevant">Not relevant</string>
+    <string name="feedback_saved">Saved</string>
+    <string name="feedback_purchased">Bought</string>
+    <string name="feedback_dismissed">Dismiss</string>
 
     <string name="wishlist_title">Wishlist</string>
     <string name="wishlist_empty_title">Your wishlist is empty</string>
@@ -88,7 +91,14 @@
 
     <string name="intelligence_title">Price Intelligence</string>
     <string name="intelligence_empty_title">No price history yet</string>
-    <string name="intelligence_empty_message">Timestamped price observations and trends will appear here once Scout collects offers for your tracked items.</string>
+    <string name="intelligence_empty_message">Timestamped price observations appear here whenever Scout extracts a verified INR price from a deal.</string>
+    <string name="intelligence_lowest_observed">Lowest observed (%1$d sightings)</string>
+    <string name="intelligence_early_history">Early history (%1$d/3 sightings)</string>
+    <string name="intelligence_recent_observations">Recent observations</string>
+    <string name="trend_dropping">Dropping</string>
+    <string name="trend_rising">Rising</string>
+    <string name="trend_stable">Stable</string>
+    <string name="trend_collecting">Collecting data</string>
 
     <string name="settings_title">Settings</string>
     <string name="settings_sources_section">Deal Sources</string>

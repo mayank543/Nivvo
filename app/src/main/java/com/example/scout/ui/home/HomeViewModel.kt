@@ -6,11 +6,15 @@ import androidx.lifecycle.viewModelScope
 import com.example.scout.domain.extraction.ProductEnricher
 import com.example.scout.domain.ingestion.IngestRawDealUseCase
 import com.example.scout.domain.matching.DealMatcher
+import com.example.scout.domain.model.DealFeedbackStatus
 import com.example.scout.domain.model.DealIngestionOutcome
 import com.example.scout.domain.model.DealSource
 import com.example.scout.domain.model.EnrichmentOutcome
 import com.example.scout.domain.model.RawDealInput
+import com.example.scout.domain.pricing.PriceAnalyzer
+import com.example.scout.domain.repository.DealFeedbackRepository
 import com.example.scout.domain.repository.DealRepository
+import com.example.scout.domain.repository.PriceHistoryRepository
 import com.example.scout.domain.repository.WishlistRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,8 +27,11 @@ import kotlinx.coroutines.launch
 class HomeViewModel(
     private val dealRepository: DealRepository,
     wishlistRepository: WishlistRepository,
+    private val priceHistoryRepository: PriceHistoryRepository,
+    private val feedbackRepository: DealFeedbackRepository,
     private val ingestRawDealUseCase: IngestRawDealUseCase,
-    private val productEnricher: ProductEnricher
+    private val productEnricher: ProductEnricher,
+    private val clock: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
     private val addDealDraft = MutableStateFlow<AddDealDraft?>(null)
@@ -35,15 +42,18 @@ class HomeViewModel(
         dealRepository.observeRecent(),
         dealRepository.observeEnrichments(),
         wishlistRepository.observeAll(),
-        enrichingDealIds,
-        combine(activeFilter, addDealDraft) { filter, draft -> filter to draft }
-    ) { deals, enrichments, wishlist, loadingIds, (filter, draft) ->
+        feedbackRepository.observeAll(),
+        combine(activeFilter, addDealDraft, enrichingDealIds) { filter, draft, loading ->
+            Triple(filter, draft, loading)
+        }
+    ) { deals, enrichments, wishlist, feedbackMap, (filter, draft, loadingIds) ->
         val feedItems = deals.map { deal ->
             val enrichment = enrichments[deal.id]
             DealFeedItem(
                 deal = deal,
                 enrichment = enrichment,
                 evaluation = DealMatcher.evaluate(deal, enrichment, wishlist),
+                feedbackStatus = feedbackMap[deal.id]?.status,
                 isEnriching = deal.id in loadingIds
             )
         }
@@ -104,12 +114,26 @@ class HomeViewModel(
             try {
                 val outcome = productEnricher.enrich(deal)
                 if (outcome is EnrichmentOutcome.Enriched) {
-                    dealRepository.saveEnrichment(outcome.product)
+                    val product = outcome.product
+                    dealRepository.saveEnrichment(product)
+
+                    val productKey = PriceAnalyzer.deriveProductKey(product)
+                    val latest = priceHistoryRepository.getLatestForProduct(productKey)
+                    PriceAnalyzer.toObservationOrNull(product, latest)?.let { observation ->
+                        priceHistoryRepository.record(observation)
+                    }
                 }
                 onOutcome(outcome)
             } finally {
                 enrichingDealIds.update { it - deal.id }
             }
+        }
+    }
+
+    fun toggleFeedback(dealId: String, clicked: DealFeedbackStatus, current: DealFeedbackStatus?) {
+        val next = if (current == clicked) null else clicked
+        viewModelScope.launch {
+            feedbackRepository.setFeedback(dealId, next, clock())
         }
     }
 
@@ -123,6 +147,8 @@ class HomeViewModel(
         fun factory(
             dealRepository: DealRepository,
             wishlistRepository: WishlistRepository,
+            priceHistoryRepository: PriceHistoryRepository,
+            feedbackRepository: DealFeedbackRepository,
             ingestRawDealUseCase: IngestRawDealUseCase,
             productEnricher: ProductEnricher
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
@@ -134,6 +160,8 @@ class HomeViewModel(
                 return HomeViewModel(
                     dealRepository = dealRepository,
                     wishlistRepository = wishlistRepository,
+                    priceHistoryRepository = priceHistoryRepository,
+                    feedbackRepository = feedbackRepository,
                     ingestRawDealUseCase = ingestRawDealUseCase,
                     productEnricher = productEnricher
                 ) as T

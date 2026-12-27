@@ -54,4 +54,9 @@ Concise record of architectural and product decisions made while building Scout.
 - **Decision:** Evaluate captured deals against active wishlist items purely in memory using `DealMatcher` inside `HomeViewModel.combine(...)`. Discount percentage alone never makes an unrelated product relevant; excluded brands and non-negotiable attributes immediately reject; unverified prices stay `KEEP WATCHING`.
 - **Why:** Zero LLM cost, instant recalculation whenever preferences change, and no stale verdict cache in Room.
 
+## D-013: Conservative price history & explicit feedback (Room v4)
+- **Decision:** Store timestamped price observations in `price_observations` (without cascading delete from `raw_deals` so price history survives deal cleanup) and explicit feedback (`SAVED`, `PURCHASED`, `DISMISSED`) in `deal_feedback` via `MIGRATION_3_4`. Suppress duplicate identical prices within 10 minutes. Label "Lowest observed" only when backed by at least 3 observations (never claiming an "all-time low"). Feedback never silently overrides explicit wishlist items.
+- **Why:** Honest historical evidence and user control with zero chart-library bloat.
+
+
 

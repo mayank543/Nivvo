@@ -1,6 +1,7 @@
 package com.example.scout.ui.home
 
 import com.example.scout.domain.model.DealEvaluation
+import com.example.scout.domain.model.DealFeedbackStatus
 import com.example.scout.domain.model.ExtractedProduct
 import com.example.scout.domain.model.RawDealInput
 
@@ -13,6 +14,7 @@ data class DealFeedItem(
     val deal: RawDealInput,
     val enrichment: ExtractedProduct?,
     val evaluation: DealEvaluation,
+    val feedbackStatus: DealFeedbackStatus? = null,
     val isEnriching: Boolean
 )
 
