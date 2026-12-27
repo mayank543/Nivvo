@@ -19,6 +19,11 @@ data class FilteredDealNotification(
     val rawText: String
 )
 
+sealed interface NotificationFilterDecision {
+    data class Capture(val candidate: FilteredDealNotification) : NotificationFilterDecision
+    data class Skip(val reason: String) : NotificationFilterDecision
+}
+
 /**
  * Pure Kotlin privacy-first filter deciding whether a notification should be
  * captured as a candidate deal.
@@ -52,16 +57,33 @@ object NotificationFilter {
         snapshot: NotificationSnapshot,
         ingestionEnabled: Boolean,
         monitoredPackages: Set<String>
-    ): FilteredDealNotification? {
-        if (!ingestionEnabled) return null
-        if (snapshot.packageName !in monitoredPackages) return null
-        if (snapshot.isOngoing || snapshot.isGroupSummary) return null
+    ): FilteredDealNotification? =
+        (evaluateWithReason(snapshot, ingestionEnabled, monitoredPackages) as? NotificationFilterDecision.Capture)
+            ?.candidate
+
+    fun evaluateWithReason(
+        snapshot: NotificationSnapshot,
+        ingestionEnabled: Boolean,
+        monitoredPackages: Set<String>
+    ): NotificationFilterDecision {
+        if (!ingestionEnabled) {
+            return NotificationFilterDecision.Skip("Capture toggle is off")
+        }
+        if (snapshot.packageName !in monitoredPackages) {
+            return NotificationFilterDecision.Skip("App not monitored")
+        }
+        if (snapshot.isOngoing) {
+            return NotificationFilterDecision.Skip("Ongoing notification")
+        }
+        if (snapshot.isGroupSummary) {
+            return NotificationFilterDecision.Skip("Group summary wrapper")
+        }
 
         val rawTitle = buildTitle(snapshot.title, snapshot.subText)
         val rawBody = sequenceOf(snapshot.bigText, snapshot.text)
             .mapNotNull { it?.trim()?.takeIf { s -> s.isNotEmpty() } }
             .firstOrNull()
-            ?: return null
+            ?: return NotificationFilterDecision.Skip("Empty notification text")
 
         val combinedLower = listOfNotNull(rawTitle, rawBody).joinToString(" ").lowercase()
         val hasUrl = DealFingerprinter.extractFirstUrl(rawBody) != null ||
@@ -69,22 +91,24 @@ object NotificationFilter {
         val hasDealSignal = hasUrl || DEAL_SIGNAL_REGEX.containsMatchIn(combinedLower)
 
         if (snapshot.packageName == MonitoredApp.TELEGRAM.packageName) {
-            if (TELEGRAM_NOISE_PATTERNS.any { combinedLower.contains(it) }) return null
-            // Protect personal Telegram chats: only capture channel/message notifications
-            // that contain a link or explicit shopping/price/discount signal.
-            if (!hasDealSignal) return null
+            if (TELEGRAM_NOISE_PATTERNS.any { combinedLower.contains(it) }) {
+                return NotificationFilterDecision.Skip("Telegram call/system alert")
+            }
+            if (!hasDealSignal) {
+                return NotificationFilterDecision.Skip("No link or deal signal (personal chat)")
+            }
         } else {
-            // For allowlisted shopping apps, skip pure order/OTP/delivery alerts unless
-            // they also carry an offer link or deal keyword.
             if (TRANSACTIONAL_NOISE_REGEX.containsMatchIn(combinedLower) && !hasDealSignal) {
-                return null
+                return NotificationFilterDecision.Skip("Order/OTP/delivery alert")
             }
         }
 
-        return FilteredDealNotification(
-            sourcePackage = snapshot.packageName,
-            rawTitle = rawTitle,
-            rawText = rawBody
+        return NotificationFilterDecision.Capture(
+            FilteredDealNotification(
+                sourcePackage = snapshot.packageName,
+                rawTitle = rawTitle,
+                rawText = rawBody
+            )
         )
     }
 

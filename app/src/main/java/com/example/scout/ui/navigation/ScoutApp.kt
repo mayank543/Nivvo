@@ -28,6 +28,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.scout.ScoutApplication
 import com.example.scout.data.alerts.ScoutNotifier
 import com.example.scout.data.extraction.HttpProductPageFetcher
+import com.example.scout.data.ingestion.NotificationDiagnostics
 import com.example.scout.data.repository.InMemoryDealFeedbackRepository
 import com.example.scout.data.repository.InMemoryDealRepository
 import com.example.scout.data.repository.InMemoryPriceHistoryRepository
@@ -65,6 +66,7 @@ fun ScoutApp(
     productEnricher: ProductEnricher = rememberDefaultProductEnricher(),
     userPreferencesRepository: UserPreferencesRepository = rememberDefaultPreferencesRepository(),
     notifier: ScoutNotifier? = rememberDefaultNotifier(),
+    notificationDiagnostics: NotificationDiagnostics = rememberDefaultDiagnostics(),
     externalStatusMessage: String? = null,
     onExternalStatusShown: () -> Unit = {}
 ) {
@@ -151,7 +153,10 @@ fun ScoutApp(
                 val viewModel: SettingsViewModel = viewModel(
                     factory = SettingsViewModel.factory(userPreferencesRepository)
                 )
-                SettingsRoute(viewModel = viewModel)
+                SettingsRoute(
+                    viewModel = viewModel,
+                    diagnostics = notificationDiagnostics
+                )
             }
         }
     }
@@ -213,6 +218,12 @@ private fun rememberDefaultPreferencesRepository(): UserPreferencesRepository {
 private fun rememberDefaultNotifier(): ScoutNotifier? {
     val app = LocalContext.current.applicationContext as? ScoutApplication
     return remember(app) { app?.appContainer?.notifier }
+}
+
+@Composable
+private fun rememberDefaultDiagnostics(): NotificationDiagnostics {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app) { app?.appContainer?.notificationDiagnostics ?: NotificationDiagnostics() }
 }
 
 private class PreviewUserPreferencesRepository : UserPreferencesRepository {

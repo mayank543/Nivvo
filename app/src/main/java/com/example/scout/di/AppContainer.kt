@@ -3,6 +3,7 @@ package com.example.scout.di
 import android.content.Context
 import com.example.scout.data.alerts.ScoutNotifier
 import com.example.scout.data.extraction.HttpProductPageFetcher
+import com.example.scout.data.ingestion.NotificationDiagnostics
 import com.example.scout.data.local.db.ScoutDatabase
 import com.example.scout.data.local.prefs.DataStoreUserPreferencesRepository
 import com.example.scout.data.repository.RoomDealFeedbackRepository
@@ -38,4 +39,5 @@ class AppContainer(context: Context) {
     val userPreferencesRepository: UserPreferencesRepository =
         DataStoreUserPreferencesRepository(appContext)
     val notifier: ScoutNotifier = ScoutNotifier(appContext)
+    val notificationDiagnostics: NotificationDiagnostics = NotificationDiagnostics()
 }

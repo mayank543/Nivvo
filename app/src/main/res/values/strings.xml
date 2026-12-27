@@ -30,6 +30,7 @@
     <string name="home_enrich_saved">Product details updated</string>
     <string name="home_filter_all">All (%1$d)</string>
     <string name="home_filter_relevant">Relevant (%1$d)</string>
+    <string name="home_best_match_title">Best match right now</string>
     <string name="home_no_relevant_matches">No deals match your active wishlist yet. Scout stays quiet rather than pushing unrelated discounts.</string>
     <string name="verdict_buy_now">Buy now</string>
     <string name="verdict_worth_considering">Worth considering</string>
@@ -113,6 +114,14 @@
     <string name="settings_capture_toggle_subtitle">Only reads allowlisted apps locally. Personal Telegram chats are ignored unless they contain a link or deal signal.</string>
     <string name="settings_restricted_hint">Sideloaded app on Android 13+? If the toggle is blocked, open App info → ⋮ → Allow restricted settings first.</string>
     <string name="settings_retailers_title">Monitored Apps</string>
+    <string name="diagnostics_connected">Listener connected</string>
+    <string name="diagnostics_disconnected">Listener not connected</string>
+    <string name="diagnostics_counters">Seen %1$d • Captured %2$d</string>
+    <string name="diagnostics_clear">Clear</string>
+    <string name="diagnostics_empty">No monitored notifications seen in this session yet. Send a test message from a second Telegram account or wait for a Myntra/Flipkart/Amazon alert.</string>
+    <string name="diagnostics_status_captured">Captured</string>
+    <string name="diagnostics_status_duplicate">Duplicate</string>
+    <string name="diagnostics_status_ignored">Skipped</string>
     <string name="settings_alerts_section">Deal Alerts</string>
     <string name="settings_send_alerts_title">Send deal alerts</string>
     <string name="settings_send_alerts_subtitle">Scout stays silent for Keep watching and unrelated deals.</string>

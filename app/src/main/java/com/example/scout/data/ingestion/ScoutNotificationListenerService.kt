@@ -23,8 +23,8 @@ import kotlinx.coroutines.launch
  * Lightweight, privacy-conscious NotificationListenerService.
  *
  * Strictly checks the cached allowlist before reading any notification extras,
- * ignores unrelated personal apps, runs all matching/persistence off the main thread
- * without making background network requests, and alerts only on worthwhile matches.
+ * records privacy-safe diagnostics (never storing private chat text), runs all
+ * matching/persistence off the main thread, and alerts only on worthwhile matches.
  */
 class ScoutNotificationListenerService : NotificationListenerService() {
 
@@ -43,14 +43,33 @@ class ScoutNotificationListenerService : NotificationListenerService() {
         }
     }
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        (application as ScoutApplication).appContainer.notificationDiagnostics.setListenerConnected(true)
+    }
+
+    override fun onListenerDisconnected() {
+        (application as ScoutApplication).appContainer.notificationDiagnostics.setListenerConnected(false)
+        super.onListenerDisconnected()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val posted = sbn ?: return
         val prefs = cachedPreferences
+        val appContainer = (application as ScoutApplication).appContainer
+        val diagnostics = appContainer.notificationDiagnostics
+        val packageName = posted.packageName ?: return
 
         // Reject disabled state and non-allowlisted packages before touching notification extras.
-        if (!prefs.notificationIngestionEnabled) return
-        val packageName = posted.packageName ?: return
-        if (packageName !in prefs.monitoredPackages) return
+        if (!prefs.notificationIngestionEnabled) {
+            if (packageName in prefs.monitoredPackages) {
+                diagnostics.record(packageName, DiagnosticStatus.IGNORED, "Capture toggle is off")
+            }
+            return
+        }
+        if (packageName !in prefs.monitoredPackages) {
+            return
+        }
 
         val notification = posted.notification ?: return
         val extras = notification.extras ?: return
@@ -65,13 +84,19 @@ class ScoutNotificationListenerService : NotificationListenerService() {
             subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
         )
 
-        val candidate = NotificationFilter.evaluate(
+        val decision = NotificationFilter.evaluateWithReason(
             snapshot = snapshot,
             ingestionEnabled = prefs.notificationIngestionEnabled,
             monitoredPackages = prefs.monitoredPackages
-        ) ?: return
+        )
+        val candidate = when (decision) {
+            is NotificationFilterDecision.Capture -> decision.candidate
+            is NotificationFilterDecision.Skip -> {
+                diagnostics.record(packageName, DiagnosticStatus.IGNORED, decision.reason)
+                return
+            }
+        }
 
-        val appContainer = (application as ScoutApplication).appContainer
         serviceScope.launch {
             val outcome = appContainer.ingestRawDealUseCase(
                 source = DealSource.NOTIFICATION,
@@ -79,7 +104,19 @@ class ScoutNotificationListenerService : NotificationListenerService() {
                 rawText = candidate.rawText,
                 sourcePackage = candidate.sourcePackage
             )
-            if (outcome !is DealIngestionOutcome.Saved) return@launch
+            when (outcome) {
+                is DealIngestionOutcome.Saved -> {
+                    diagnostics.record(packageName, DiagnosticStatus.CAPTURED, "Saved to Home")
+                }
+                is DealIngestionOutcome.Duplicate -> {
+                    diagnostics.record(packageName, DiagnosticStatus.DUPLICATE, "Duplicate skipped")
+                    return@launch
+                }
+                DealIngestionOutcome.IgnoredEmpty -> {
+                    diagnostics.record(packageName, DiagnosticStatus.IGNORED, "Empty text")
+                    return@launch
+                }
+            }
 
             val deal = outcome.deal
             val parsed = DealTextParser.parse(deal, System.currentTimeMillis())
@@ -98,9 +135,9 @@ class ScoutNotificationListenerService : NotificationListenerService() {
             val wishlist = appContainer.wishlistRepository.observeAll().first()
             val evaluation = DealMatcher.evaluate(deal, parsed, wishlist)
             val feedback = appContainer.dealFeedbackRepository.observeAll().first()[deal.id]?.status
-            val decision = AlertPolicy.decide(deal.fingerprint, evaluation, feedback, latestPrefs)
-            if (decision is AlertDecision.Send) {
-                val sent = appContainer.notifier.showDealAlert(deal, parsed, evaluation, decision.channel)
+            val alertDecision = AlertPolicy.decide(deal.fingerprint, evaluation, feedback, latestPrefs)
+            if (alertDecision is AlertDecision.Send) {
+                val sent = appContainer.notifier.showDealAlert(deal, parsed, evaluation, alertDecision.channel)
                 if (sent) {
                     appContainer.userPreferencesRepository.recordAlertSent(deal.fingerprint)
                 }
@@ -109,6 +146,7 @@ class ScoutNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        (application as ScoutApplication).appContainer.notificationDiagnostics.setListenerConnected(false)
         serviceScope.cancel()
         super.onDestroy()
     }

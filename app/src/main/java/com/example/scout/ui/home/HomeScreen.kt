@@ -206,6 +206,11 @@ fun HomeScreen(
                         )
                     }
                 }
+                uiState.bestBuyNow?.let { topPick ->
+                    item(key = "best_match_banner") {
+                        BestMatchBanner(topPick)
+                    }
+                }
                 if (visible.isEmpty()) {
                     item {
                         Text(
@@ -419,6 +424,53 @@ private fun CapturedDealCard(
                         label = { Text(stringResource(R.string.feedback_dismissed)) }
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BestMatchBanner(item: DealFeedItem) {
+    val displayTitle = item.enrichment?.title ?: item.deal.rawTitle ?: item.deal.rawText.take(60)
+    val priceText = item.enrichment?.sellingPriceInr?.let { " • ${formatInr(it)}" }.orEmpty()
+
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.home_best_match_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                VerdictBadge(item.evaluation.verdict)
+            }
+            Text(
+                text = "$displayTitle$priceText",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (item.evaluation.reasons.isNotEmpty()) {
+                Text(
+                    text = item.evaluation.explanation,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

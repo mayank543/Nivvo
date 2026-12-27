@@ -32,6 +32,19 @@ data class HomeUiState(
     val relevantCount: Int
         get() = allItems.count { it.evaluation.verdict.isRelevant }
 
+    val bestBuyNow: DealFeedItem?
+        get() = allItems
+            .filter {
+                it.evaluation.verdict.isRelevant &&
+                    it.feedbackStatus != DealFeedbackStatus.DISMISSED &&
+                    it.feedbackStatus != DealFeedbackStatus.PURCHASED
+            }
+            .minWithOrNull(
+                compareBy<DealFeedItem> { it.evaluation.verdict.sortOrder }
+                    .thenByDescending { it.evaluation.score }
+                    .thenByDescending { it.deal.receivedAtEpochMillis }
+            )
+
     val visibleItems: List<DealFeedItem>
         get() = when (filter) {
             DealFeedFilter.ALL -> allItems

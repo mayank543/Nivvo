@@ -10,10 +10,14 @@ enum class MonitoredApp(
     TELEGRAM("Telegram", "org.telegram.messenger"),
     FLIPKART("Flipkart", "com.flipkart.android"),
     AMAZON_INDIA("Amazon India", "in.amazon.mShop.android.shopping"),
+    MYNTRA("Myntra", "com.myntra.android"),
     DECATHLON_INDIA("Decathlon India", "com.evamall.evacustomer");
 
     companion object {
         val defaultPackages: Set<String> = entries.map { it.packageName }.toSet()
+
+        fun displayNameFor(packageName: String): String =
+            entries.firstOrNull { it.packageName == packageName }?.displayName ?: packageName
     }
 }
 
