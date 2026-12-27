@@ -12,6 +12,10 @@ import kotlin.math.roundToInt
 /**
  * Pure Kotlin deterministic matcher comparing a captured deal against active wishlist items.
  *
+ * Supports exact words, compounds ("t shirt" <-> "tshirt"), product synonyms
+ * ("sweatpants" <-> "joggers" <-> "trackpants"), related garment styles ("t-shirt" -> "polo"),
+ * and light typo tolerance ("sweat pent" -> "sweatpant").
+ *
  * Core rule: discount percentage alone never makes an unrelated product relevant.
  */
 object DealMatcher {
@@ -56,7 +60,6 @@ object DealMatcher {
             return bestRelevant.evaluation
         }
 
-        // Surface the most informative rejection reason (e.g. excluded brand or strict mismatch).
         val mostRelevantRejection = candidates
             .filter { it.topicMatched }
             .minByOrNull { it.priority.sortOrder }
@@ -84,23 +87,52 @@ object DealMatcher {
         val exactUrlMatch = dealUrl != null && wishlistUrl != null && dealUrl == wishlistUrl
 
         val searchableText = buildSearchableText(deal, enrichment)
-        val dealTokens = tokenize(searchableText)
+        val dealTokens = tokenizeWithCompounds(searchableText)
         val dealBrandLower = enrichment?.brand?.trim()?.lowercase()
 
-        val titleTokens = tokenize(item.title)
-        val categoryTokens = tokenize(item.category)
-        val attributeTokens = tokenize(item.attributes.joinToString(" "))
+        val titleTokens = tokenizeWithCompounds(item.title)
+        val primaryTitleTokens = tokenizePrimary(item.title)
+        val categoryTokens = tokenizeWithCompounds(item.category)
+        val attributeTokens = tokenizeWithCompounds(item.attributes.joinToString(" "))
 
-        val matchedTitleTokens = titleTokens.filter { it in dealTokens }
-        val matchedCategoryTokens = categoryTokens.filter { it in dealTokens }
-        val matchedAttributeTokens = attributeTokens.filter { it in dealTokens }
+        // Match each unique wishlist title token via EXACT > SYNONYM > FUZZY > RELATED.
+        // If a compound token (like "sweatpent" from "sweat pent") matches, prefer it cleanly.
+        val compoundTitleTokens = titleTokens.filter { it !in primaryTitleTokens }
+        val compoundMatches = compoundTitleTokens.mapNotNull { KeywordSynonyms.matchToken(it, dealTokens) }
+        val primaryMatches = primaryTitleTokens.mapNotNull { KeywordSynonyms.matchToken(it, dealTokens) }
 
-        val titleCoverage = if (titleTokens.isEmpty()) 0.0 else matchedTitleTokens.size.toDouble() / titleTokens.size
+        val effectiveMatches = if (compoundMatches.isNotEmpty()) {
+            compoundMatches + primaryMatches.filter { pm ->
+                compoundMatches.none { cm -> cm.queryToken.contains(pm.queryToken) }
+            }
+        } else {
+            primaryMatches
+        }
+
+        val categoryMatches = categoryTokens.mapNotNull { KeywordSynonyms.matchToken(it, dealTokens) }
+        val attributeMatches = attributeTokens.mapNotNull { KeywordSynonyms.matchToken(it, dealTokens) }
+
+        val effectiveQueryCount = if (compoundMatches.isNotEmpty()) {
+            maxOf(effectiveMatches.size, 1)
+        } else {
+            primaryTitleTokens.size.coerceAtLeast(1)
+        }
+        val weightedCoverage = effectiveMatches.sumOf { it.kind.scoreWeight } / effectiveQueryCount
+        val rawCoverage = effectiveMatches.size.toDouble() / effectiveQueryCount
+
+        val titleHasKnownCategory = (primaryTitleTokens + compoundTitleTokens)
+            .any { KeywordSynonyms.isKnownCategoryTerm(it) }
+        val matchedKnownCategory = effectiveMatches
+            .any { KeywordSynonyms.isKnownCategoryTerm(it.queryToken) || KeywordSynonyms.isKnownCategoryTerm(it.matchedToken) }
+
         val hasTopicMatch = exactUrlMatch ||
-            (titleTokens.isNotEmpty() && (
-                (titleTokens.size == 1 && matchedTitleTokens.isNotEmpty()) ||
-                    (titleTokens.size >= 2 && (titleCoverage >= 0.5 || (matchedTitleTokens.size >= 1 && matchedCategoryTokens.isNotEmpty())))
-                ))
+            when {
+                primaryTitleTokens.isEmpty() -> false
+                titleHasKnownCategory -> matchedKnownCategory
+                compoundMatches.isNotEmpty() -> true
+                primaryTitleTokens.size == 1 -> effectiveMatches.isNotEmpty()
+                else -> rawCoverage >= 0.5 || (effectiveMatches.isNotEmpty() && categoryMatches.isNotEmpty())
+            }
 
         if (!hasTopicMatch) {
             return CandidateScore(
@@ -137,8 +169,15 @@ object DealMatcher {
             reasons.add("Exact link match for ${item.title}")
             60
         } else {
-            reasons.add("Matches ${item.title}")
-            (titleCoverage * 40).roundToInt() + (matchedCategoryTokens.size * 5) + (matchedAttributeTokens.size * 5)
+            val nonExactMatch = effectiveMatches.firstOrNull { it.kind != TokenMatchKind.EXACT }
+            val matchLabel = when (nonExactMatch?.kind) {
+                TokenMatchKind.SYNONYM -> "Matches ${item.title} (similar: ${nonExactMatch.matchedToken})"
+                TokenMatchKind.RELATED -> "Related to ${item.title} (style: ${nonExactMatch.matchedToken})"
+                TokenMatchKind.FUZZY -> "Matches ${item.title} (close match: ${nonExactMatch.matchedToken})"
+                else -> "Matches ${item.title}"
+            }
+            reasons.add(matchLabel)
+            (weightedCoverage * 40).roundToInt() + (categoryMatches.size * 5) + (attributeMatches.size * 5)
         }
 
         // 2. Preferred brands & strictness check.
@@ -230,12 +269,16 @@ object DealMatcher {
         }
 
         // 6. Classify deterministically.
+        val isOnlyRelatedMatch = effectiveMatches.isNotEmpty() &&
+            effectiveMatches.all { it.kind == TokenMatchKind.RELATED }
+
         val verdict = when {
             price == null -> OpportunityVerdict.KEEP_WATCHING
             overBudget || underMinBudget -> OpportunityVerdict.KEEP_WATCHING
             targetDiscount != null && !meetsDiscountTarget -> OpportunityVerdict.KEEP_WATCHING
             exactUrlMatch && (withinBudget || !hasBudget) -> OpportunityVerdict.BUY_NOW
-            meetsDiscountTarget && (withinBudget || !hasBudget) && (titleCoverage >= 0.6 || matchedBrand != null) ->
+            isOnlyRelatedMatch -> OpportunityVerdict.WORTH_CONSIDERING
+            meetsDiscountTarget && (withinBudget || !hasBudget) && (rawCoverage >= 0.6 || matchedBrand != null) ->
                 OpportunityVerdict.BUY_NOW
             targetDiscount == null && matchedBrand != null && (withinBudget || !hasBudget) && hasPriceReduction ->
                 OpportunityVerdict.BUY_NOW
@@ -301,12 +344,19 @@ object DealMatcher {
         return pattern.containsMatchIn(searchableText)
     }
 
-    private fun tokenize(text: String): Set<String> =
+    private fun tokenizePrimary(text: String): List<String> =
         text.lowercase()
             .split(TOKEN_SPLIT_REGEX)
             .filter { it.isNotEmpty() && it !in STOP_WORDS }
             .map(::stemLightly)
-            .toSet()
+
+    private fun tokenizeWithCompounds(text: String): Set<String> {
+        val raw = text.lowercase()
+            .split(TOKEN_SPLIT_REGEX)
+            .filter { it.isNotEmpty() && it !in STOP_WORDS }
+        val stemmed = raw.map(::stemLightly)
+        return KeywordSynonyms.addCompounds(raw) + KeywordSynonyms.addCompounds(stemmed)
+    }
 
     private fun stemLightly(token: String): String = when {
         token.length > 4 && token.endsWith("ies") -> token.dropLast(3) + "y"

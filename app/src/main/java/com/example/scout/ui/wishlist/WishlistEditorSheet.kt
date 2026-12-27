@@ -1,5 +1,11 @@
 package com.example.scout.ui.wishlist
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -10,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -21,11 +28,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -34,6 +46,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.scout.R
 import com.example.scout.domain.model.WishlistPriority
+import com.example.scout.domain.wishlist.WishlistTextParser
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -44,6 +58,51 @@ fun WishlistEditorSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var voiceStatus by remember { mutableStateOf<String?>(null) }
+
+    val voiceFilledMsg = stringResource(R.string.wishlist_voice_filled)
+    val voiceUnavailableMsg = stringResource(R.string.wishlist_voice_unavailable)
+    val voicePrompt = stringResource(R.string.wishlist_voice_prompt)
+
+    val speechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!spoken.isNullOrEmpty()) {
+                val parsed = WishlistTextParser.parse(spoken)
+                onDraftChange { current ->
+                    current.copy(
+                        title = parsed.title,
+                        preferredBrandsText = parsed.preferredBrands
+                            .takeIf { it.isNotEmpty() }
+                            ?.joinToString(", ")
+                            ?: current.preferredBrandsText,
+                        preferredColorsText = parsed.preferredColors
+                            .takeIf { it.isNotEmpty() }
+                            ?.joinToString(", ")
+                            ?: current.preferredColorsText,
+                        sizesText = parsed.sizes
+                            .takeIf { it.isNotEmpty() }
+                            ?.joinToString(", ")
+                            ?: current.sizesText,
+                        materialsText = parsed.materials
+                            .takeIf { it.isNotEmpty() }
+                            ?.joinToString(", ")
+                            ?: current.materialsText,
+                        minBudgetText = parsed.minBudgetInr?.toString() ?: current.minBudgetText,
+                        maxBudgetText = parsed.maxBudgetInr?.toString() ?: current.maxBudgetText,
+                        minDiscountText = parsed.minDiscountPercent?.toString() ?: current.minDiscountText,
+                        errors = current.errors.copy(titleError = null)
+                    )
+                }
+                voiceStatus = voiceFilledMsg
+            }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -76,6 +135,40 @@ fun WishlistEditorSheet(
                         contentDescription = stringResource(R.string.action_close)
                     )
                 }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(
+                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                        )
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                        putExtra(RecognizerIntent.EXTRA_PROMPT, voicePrompt)
+                    }
+                    try {
+                        speechLauncher.launch(intent)
+                    } catch (_: ActivityNotFoundException) {
+                        voiceStatus = voiceUnavailableMsg
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_mic),
+                    contentDescription = null
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.wishlist_voice_button))
+            }
+
+            voiceStatus?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
 
             OutlinedTextField(

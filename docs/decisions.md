@@ -62,6 +62,11 @@ Concise record of architectural and product decisions made while building Scout.
 - **Decision:** Gate outgoing local notifications through `AlertPolicy` with opt-in `alertsEnabled` (default `false`), default threshold `BUY_NOW_ONLY`, and LRU-capped DataStore tracking of up to 300 alerted fingerprints. Trigger offline parsing + matching inside `ScoutNotificationListenerService` with zero background network calls, and re-evaluate on manual enrichment.
 - **Why:** Avoids notification fatigue, battery drain, and duplicate alerts while respecting Android 13+ `POST_NOTIFICATIONS` permission.
 
+## D-015: System speech-to-text & synonym/typo-tolerant matching
+- **Decision:** Use Android's `RecognizerIntent.ACTION_RECOGNIZE_SPEECH` (zero new deps, no `RECORD_AUDIO` permission) in `WishlistEditorSheet`, pre-filling structured fields via deterministic `WishlistTextParser` for user review before saving. Upgrade `DealMatcher` with `KeywordSynonyms` supporting compound normalization (`t shirt` ↔ `tshirt`), direct synonyms (`sweatpants` ↔ `joggers` ↔ `trackpants`), related garment styles (`t-shirt` → `polo` / `henley` / `crewneck`, capped at `WORTH_CONSIDERING`), and bounded Levenshtein typo tolerance (`sweat pent` → `sweatpant`).
+- **Why:** Handles real-world phrasing and typos locally with zero API cost while staying transparent about why a deal matched. When a wishlist title contains a known category noun, that noun family must match so color-only overlap (e.g. "Black socks" vs. "Black t-shirt") is rejected.
+
+
 
 
 

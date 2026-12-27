@@ -45,6 +45,10 @@
     <string name="wishlist_add_action">Add Item</string>
     <string name="wishlist_editor_add_title">Add wishlist item</string>
     <string name="wishlist_editor_edit_title">Edit wishlist item</string>
+    <string name="wishlist_voice_button">Speak what you want</string>
+    <string name="wishlist_voice_prompt">Say what you want (e.g. black Nike running shorts under 1500)</string>
+    <string name="wishlist_voice_filled">Filled from speech — review before saving.</string>
+    <string name="wishlist_voice_unavailable">Speech input is not available on this device.</string>
     <string name="wishlist_field_title">Product or category *</string>
     <string name="wishlist_field_title_hint">e.g. Black running shorts</string>
     <string name="wishlist_field_category">Category</string>
