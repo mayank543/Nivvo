@@ -1,5 +1,6 @@
 package com.example.scout.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,12 +17,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.scout.R
+import com.example.scout.data.ingestion.NotificationAccessHelper
 import com.example.scout.domain.model.MonitoredApp
 import com.example.scout.domain.model.UserPreferences
 import com.example.scout.ui.theme.ScoutTheme
@@ -31,10 +39,25 @@ fun SettingsRoute(
     viewModel: SettingsViewModel,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var notificationAccessGranted by remember {
+        mutableStateOf(NotificationAccessHelper.isAccessGranted(context))
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        notificationAccessGranted = NotificationAccessHelper.isAccessGranted(context)
+    }
 
     SettingsScreen(
         preferences = uiState,
+        notificationAccessGranted = notificationAccessGranted,
+        onOpenNotificationSettings = {
+            runCatching {
+                context.startActivity(NotificationAccessHelper.createSettingsIntent())
+            }
+        },
+        onToggleNotificationIngestion = viewModel::setNotificationIngestionEnabled,
         onToggleApp = viewModel::setPackageMonitored,
         modifier = modifier
     )
@@ -44,6 +67,9 @@ fun SettingsRoute(
 @Composable
 fun SettingsScreen(
     preferences: UserPreferences,
+    notificationAccessGranted: Boolean,
+    onOpenNotificationSettings: () -> Unit,
+    onToggleNotificationIngestion: (Boolean) -> Unit,
     onToggleApp: (packageName: String, monitored: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -65,7 +91,38 @@ fun SettingsScreen(
                 SectionHeader(text = stringResource(R.string.settings_sources_section))
                 ListItem(
                     headlineContent = { Text(text = stringResource(R.string.settings_notifications_title)) },
-                    supportingContent = { Text(text = stringResource(R.string.settings_notifications_subtitle)) }
+                    supportingContent = {
+                        Text(
+                            text = stringResource(
+                                if (notificationAccessGranted) R.string.settings_notifications_granted
+                                else R.string.settings_notifications_missing
+                            ),
+                            color = if (notificationAccessGranted) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    },
+                    modifier = Modifier.clickable(onClick = onOpenNotificationSettings)
+                )
+                if (!notificationAccessGranted) {
+                    Text(
+                        text = stringResource(R.string.settings_restricted_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
+                ListItem(
+                    headlineContent = { Text(text = stringResource(R.string.settings_capture_toggle_title)) },
+                    supportingContent = { Text(text = stringResource(R.string.settings_capture_toggle_subtitle)) },
+                    trailingContent = {
+                        Switch(
+                            checked = preferences.notificationIngestionEnabled,
+                            onCheckedChange = onToggleNotificationIngestion
+                        )
+                    }
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 SectionHeader(text = stringResource(R.string.settings_retailers_title))
@@ -125,7 +182,10 @@ private fun SectionHeader(text: String) {
 private fun SettingsScreenPreview() {
     ScoutTheme(dynamicColor = false) {
         SettingsScreen(
-            preferences = UserPreferences(),
+            preferences = UserPreferences(notificationIngestionEnabled = true),
+            notificationAccessGranted = false,
+            onOpenNotificationSettings = {},
+            onToggleNotificationIngestion = {},
             onToggleApp = { _, _ -> }
         )
     }

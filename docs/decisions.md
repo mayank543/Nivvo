@@ -41,3 +41,7 @@ Concise record of architectural and product decisions made while building Scout.
 ## D-009: Deal fingerprinting, deduplication, and Room 1→2 migration
 - **Decision:** Add `raw_deals` table via explicit `MIGRATION_1_2` with a unique index on SHA-256 `fingerprint`. Fingerprint canonical normalized URLs (stripping tracking parameters such as `utm_*`, `ref`, `tag`, `fbclid`, `gclid`) when present, or normalized text otherwise. Accept `ACTION_SEND` (`text/plain`) shares in `MainActivity` with bounded text lengths and cleared intent extras.
 - **Why:** Prevents duplicate deal clutter from repeated shares or different affiliate tags without risking premature product merging. Shortened redirect links (`amzn.in`, `fkrt.it`) will match canonical URLs only after URL expansion is added in Milestone 7.
+
+## D-010: Privacy-first `NotificationListenerService`
+- **Decision:** Declare `ScoutNotificationListenerService` with `android:exported="false"` and `BIND_NOTIFICATION_LISTENER_SERVICE`. Reject disabled ingestion and non-allowlisted packages before reading notification extras; require a URL or deal/price signal for Telegram notifications so personal chats are ignored; skip transactional order/OTP alerts from shopping apps.
+- **Why:** Keeps personal notification content untouched, avoids logging/network transmission, and minimizes battery/CPU overhead.

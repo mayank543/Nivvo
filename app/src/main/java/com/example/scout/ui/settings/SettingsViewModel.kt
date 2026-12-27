@@ -20,6 +20,12 @@ class SettingsViewModel(
         initialValue = UserPreferences()
     )
 
+    fun setNotificationIngestionEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setNotificationIngestionEnabled(enabled)
+        }
+    }
+
     fun setPackageMonitored(packageName: String, monitored: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setPackageMonitored(packageName, monitored)

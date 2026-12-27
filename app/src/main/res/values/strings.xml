@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">Scout</string>
+    <string name="notification_listener_label">Scout Deal Listener</string>
 
     <string name="nav_home">Home</string>
     <string name="nav_wishlist">Wishlist</string>
@@ -82,15 +83,18 @@
     <string name="settings_title">Settings</string>
     <string name="settings_sources_section">Deal Sources</string>
     <string name="settings_notifications_title">Notification Access</string>
-    <string name="settings_notifications_subtitle">Capture deals from shopping apps and joined Telegram channels. Not configured yet.</string>
+    <string name="settings_notifications_granted">Granted. Tap to review system settings.</string>
+    <string name="settings_notifications_missing">Permission required. Tap to open Android Notification Access settings.</string>
+    <string name="settings_capture_toggle_title">Capture deal notifications</string>
+    <string name="settings_capture_toggle_subtitle">Only reads allowlisted apps locally. Personal Telegram chats are ignored unless they contain a link or deal signal.</string>
+    <string name="settings_restricted_hint">Sideloaded app on Android 13+? If the toggle is blocked, open App info → ⋮ → Allow restricted settings first.</string>
     <string name="settings_retailers_title">Monitored Apps</string>
-    <string name="settings_retailers_subtitle">Telegram, Flipkart, Decathlon, Amazon India (setup in a later milestone).</string>
     <string name="settings_alerts_section">Preferences</string>
     <string name="settings_currency_title">Currency</string>
     <string name="settings_currency_value">INR (₹)</string>
     <string name="settings_data_section">Privacy &amp; Data</string>
     <string name="settings_storage_title">Local-first storage</string>
-    <string name="settings_storage_subtitle">Your wishlist and deal observations stay on this device.</string>
+    <string name="settings_storage_subtitle">Your wishlist and deal observations stay on this device and are excluded from cloud backups.</string>
 
     <string name="action_save">Save</string>
     <string name="action_cancel">Cancel</string>
