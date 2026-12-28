@@ -1,19 +1,24 @@
 package com.example.scout.ui.settings
 
 import android.Manifest
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,9 +47,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -57,13 +66,20 @@ import com.example.scout.data.ingestion.DiagnosticStatus
 import com.example.scout.data.ingestion.NotificationAccessHelper
 import com.example.scout.data.ingestion.NotificationDiagnostics
 import com.example.scout.data.ingestion.NotificationDiagnosticsState
+import com.example.scout.data.work.PreferenceMaintenanceWorker
+import com.example.scout.domain.dedup.DealFingerprinter
 import com.example.scout.domain.learning.PreferenceEvent
+import com.example.scout.domain.learning.PreferenceModelState
+import com.example.scout.domain.learning.PreferenceProfile
+import com.example.scout.domain.learning.SharedItem
 import com.example.scout.domain.model.AlertThreshold
 import com.example.scout.domain.model.MonitoredApp
 import com.example.scout.domain.model.UserPreferences
 import com.example.scout.ui.theme.ScoutTheme
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsRoute(
@@ -74,6 +90,9 @@ fun SettingsRoute(
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val preferenceEvents by viewModel.preferenceEvents.collectAsStateWithLifecycle()
+    val learnedProfile by viewModel.learnedProfile.collectAsStateWithLifecycle()
+    val sharedItems by viewModel.sharedItems.collectAsStateWithLifecycle()
+    val activeModelState by viewModel.activeModelState.collectAsStateWithLifecycle()
     val diagnosticsState by diagnostics.state.collectAsStateWithLifecycle()
     var listenerAccessGranted by remember {
         mutableStateOf(NotificationAccessHelper.isAccessGranted(context))
@@ -128,7 +147,21 @@ fun SettingsRoute(
         onToggleApp = viewModel::setPackageMonitored,
         onClearDiagnostics = diagnostics::clear,
         preferenceEvents = preferenceEvents,
-        onTogglePreferenceLearning = viewModel::setPreferenceLearningEnabled,
+        learnedProfile = learnedProfile,
+        sharedItems = sharedItems,
+        activeModelState = activeModelState,
+        onTogglePreferenceLearning = { enabled ->
+            viewModel.setPreferenceLearningEnabled(enabled)
+            if (enabled) {
+                PreferenceMaintenanceWorker.schedulePeriodic(context)
+            }
+        },
+        onRebuildPreferencesNow = {
+            PreferenceMaintenanceWorker.enqueueNow(context)
+        },
+        onHideLearnedKey = viewModel::hideLearnedKey,
+        onOverrideLearnedWeight = viewModel::overrideLearnedWeight,
+        onDeleteSharedItem = viewModel::deleteSharedItem,
         onDeletePreferenceEvent = viewModel::deletePreferenceEvent,
         onClearPreferenceEvents = viewModel::clearPreferenceEvents,
         modifier = modifier
@@ -154,11 +187,19 @@ fun SettingsScreen(
     onClearDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
     preferenceEvents: List<PreferenceEvent> = emptyList(),
+    learnedProfile: PreferenceProfile = PreferenceProfile(),
+    sharedItems: List<SharedItem> = emptyList(),
+    activeModelState: PreferenceModelState? = null,
     onTogglePreferenceLearning: (Boolean) -> Unit = {},
+    onRebuildPreferencesNow: () -> Unit = {},
+    onHideLearnedKey: (String) -> Unit = {},
+    onOverrideLearnedWeight: (String, Double?) -> Unit = { _, _ -> },
+    onDeleteSharedItem: (String) -> Unit = {},
     onDeletePreferenceEvent: (String) -> Unit = {},
     onClearPreferenceEvents: () -> Unit = {}
 ) {
     var showEventLogSheet by remember { mutableStateOf(false) }
+    var showLearnedSheet by remember { mutableStateOf(false) }
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -289,6 +330,15 @@ fun SettingsScreen(
                     }
                 )
                 ListItem(
+                    headlineContent = { Text(text = stringResource(R.string.settings_learning_profile_title)) },
+                    supportingContent = { Text(text = stringResource(R.string.settings_learning_profile_subtitle)) },
+                    trailingContent = {
+                        TextButton(onClick = { showLearnedSheet = true }) {
+                            Text(text = stringResource(R.string.home_show_details))
+                        }
+                    }
+                )
+                ListItem(
                     headlineContent = {
                         Text(text = stringResource(R.string.settings_learning_log_title, preferenceEvents.size))
                     },
@@ -310,6 +360,19 @@ fun SettingsScreen(
         }
     }
 
+    if (showLearnedSheet) {
+        LearnedPreferencesSheet(
+            profile = learnedProfile,
+            sharedItems = sharedItems,
+            activeModelState = activeModelState,
+            onRebuildNow = onRebuildPreferencesNow,
+            onHideKey = onHideLearnedKey,
+            onOverrideWeight = onOverrideLearnedWeight,
+            onDeleteSharedItem = onDeleteSharedItem,
+            onDismiss = { showLearnedSheet = false }
+        )
+    }
+
     if (showEventLogSheet) {
         PreferenceEventLogSheet(
             events = preferenceEvents,
@@ -317,6 +380,284 @@ fun SettingsScreen(
             onClearAll = onClearPreferenceEvents,
             onDismiss = { showEventLogSheet = false }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LearnedPreferencesSheet(
+    profile: PreferenceProfile,
+    sharedItems: List<SharedItem>,
+    activeModelState: PreferenceModelState?,
+    onRebuildNow: () -> Unit,
+    onHideKey: (String) -> Unit,
+    onOverrideWeight: (String, Double?) -> Unit,
+    onDeleteSharedItem: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var rebuildQueued by remember { mutableStateOf(false) }
+
+    val weightGroups = remember(profile) {
+        listOf(
+            "Brands" to ("brand:" to profile.brandWeights),
+            "Categories" to ("category:" to profile.categoryWeights),
+            "Price bands" to ("priceBand:" to profile.priceBandWeights),
+            "Discount bands" to ("discountBand:" to profile.discountBandWeights),
+            "Genders" to ("gender:" to profile.genderWeights),
+            "Retailers" to ("retailer:" to profile.retailerWeights)
+        ).filter { it.second.second.isNotEmpty() }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_learning_profile_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.action_close))
+                }
+            }
+
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (activeModelState == null) {
+                            stringResource(R.string.settings_learning_model_none)
+                        } else {
+                            stringResource(
+                                R.string.settings_learning_model_active,
+                                (activeModelState.validationScore * 100.0).roundToInt(),
+                                activeModelState.sampleCount
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                onRebuildNow()
+                                rebuildQueued = true
+                            }
+                        ) {
+                            Text(stringResource(R.string.settings_learning_rebuild))
+                        }
+                        if (rebuildQueued) {
+                            Text(
+                                text = stringResource(R.string.settings_learning_rebuild_started),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (weightGroups.isEmpty()) {
+                    item(key = "no_weights") {
+                        Text(
+                            text = stringResource(R.string.settings_learning_no_weights),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
+                } else {
+                    weightGroups.forEach { (title, prefixAndMap) ->
+                        val (prefix, map) = prefixAndMap
+                        item(key = "header_$prefix") {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                        }
+                        val sortedEntries = map.entries.sortedByDescending { abs(it.value) }
+                        items(
+                            items = sortedEntries,
+                            key = { "$prefix${it.key}" }
+                        ) { (label, weight) ->
+                            val prefixedKey = "$prefix$label"
+                            val displayScore = ((weight * 100).roundToInt()).let {
+                                if (it > 0) "+$it%" else "$it%"
+                            }
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = displayScore,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (weight >= 0) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.error
+                                            }
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            val rawNext = ((weight * 2.0) - 0.5).coerceIn(-2.0, 2.0)
+                                            onOverrideWeight(prefixedKey, rawNext)
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("−", fontWeight = FontWeight.Bold)
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            val rawNext = ((weight * 2.0) + 0.5).coerceIn(-2.0, 2.0)
+                                            onOverrideWeight(prefixedKey, rawNext)
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("+", fontWeight = FontWeight.Bold)
+                                    }
+                                    IconButton(
+                                        onClick = { onHideKey(prefixedKey) },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_delete_outline),
+                                            contentDescription = stringResource(R.string.action_delete),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "shared_header") {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.settings_learning_shared_section, sharedItems.size),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                if (sharedItems.isNotEmpty()) {
+                    items(items = sharedItems, key = { "shared_${it.id}" }) { shared ->
+                        val previewBitmap = remember(shared.localImagePath) {
+                            shared.localImagePath?.let { path ->
+                                runCatching {
+                                    val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                                    BitmapFactory.decodeFile(path, opts)
+                                }.getOrNull()
+                            }
+                        }
+                        val host = remember(shared.rawUrl) {
+                            DealFingerprinter.displayHost(shared.rawUrl)
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (previewBitmap != null) {
+                                    Image(
+                                        bitmap = previewBitmap.asImageBitmap(),
+                                        contentDescription = stringResource(R.string.share_sheet_image_desc),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = shared.intent.label + (host?.let { " · $it" }.orEmpty()),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val secondary = when {
+                                        shared.userNote.isNotBlank() -> shared.userNote
+                                        shared.needsContext -> stringResource(R.string.share_sheet_needs_context)
+                                        shared.rawUrl != null -> shared.rawUrl
+                                        else -> stringResource(R.string.share_sheet_screenshot_label)
+                                    }
+                                    Text(
+                                        text = secondary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteSharedItem(shared.id) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_delete_outline),
+                                        contentDescription = stringResource(R.string.action_delete),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

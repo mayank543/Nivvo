@@ -5,6 +5,8 @@ import com.example.scout.domain.extraction.DealEntities
 import com.example.scout.domain.extraction.DealTextParser
 import com.example.scout.domain.extraction.PlatformSale
 import com.example.scout.domain.learning.PreferenceEventType
+import com.example.scout.domain.learning.PreferenceRanker
+import com.example.scout.domain.learning.RankedDealResult
 import com.example.scout.domain.model.DealEvaluation
 import com.example.scout.domain.model.DealFeedbackStatus
 import com.example.scout.domain.model.DealSource
@@ -32,7 +34,8 @@ data class DealFeedItem(
     val feedbackStatus: DealFeedbackStatus? = null,
     val thumbVote: PreferenceEventType? = null,
     val isEnriching: Boolean,
-    val entities: DealEntities? = null
+    val entities: DealEntities? = null,
+    val rankedResult: RankedDealResult? = null
 ) {
     /**
      * Resolves a clear, hype-free, URL-free product title so users instantly know what the item is.
@@ -152,22 +155,74 @@ data class HomeUiState(
                 DealFeedFilter.RELEVANT -> allItems.filter { it.evaluation.verdict.isRelevant }
                 DealFeedFilter.OTHER -> allItems.filter { !it.evaluation.verdict.isRelevant }
             }
-            return sortItems(filtered, sortOption, nowEpochMillis)
+            return sortItems(
+                items = filtered,
+                sortOption = sortOption,
+                nowEpochMillis = nowEpochMillis,
+                useLearnedRanking = preferenceLearningEnabled
+            )
         }
+
+    fun baselineRankOf(dealId: String): Int? {
+        val filtered = when (filter) {
+            DealFeedFilter.RELEVANT -> allItems.filter { it.evaluation.verdict.isRelevant }
+            DealFeedFilter.OTHER -> allItems.filter { !it.evaluation.verdict.isRelevant }
+        }
+        val index = sortItems(
+            items = filtered,
+            sortOption = sortOption,
+            nowEpochMillis = nowEpochMillis,
+            useLearnedRanking = false
+        ).indexOfFirst { it.deal.id == dealId }
+        return if (index >= 0) index + 1 else null
+    }
 
     companion object {
         fun sortItems(
             items: List<DealFeedItem>,
             sortOption: DealSortOption,
-            nowEpochMillis: Long = System.currentTimeMillis()
+            nowEpochMillis: Long = System.currentTimeMillis(),
+            useLearnedRanking: Boolean = false
         ): List<DealFeedItem> =
             when (sortOption) {
-                DealSortOption.CONFIDENCE -> items.sortedWith(
-                    compareByDescending<DealFeedItem> { it.effectiveRankScore(nowEpochMillis) }
-                        .thenBy { it.evaluation.verdict.sortOrder }
-                        .thenBy { it.confidenceRank }
-                        .thenByDescending { it.deal.receivedAtEpochMillis }
-                )
+                DealSortOption.CONFIDENCE -> {
+                    if (useLearnedRanking && items.any { it.rankedResult != null }) {
+                        val ranked = items.sortedWith(
+                            compareByDescending<DealFeedItem> {
+                                val base = it.rankedResult?.score ?: it.effectiveRankScore(nowEpochMillis).toDouble()
+                                base - (it.freshnessPenalty(nowEpochMillis) * 0.4)
+                            }
+                                .thenBy { it.confidenceRank }
+                                .thenByDescending { it.deal.receivedAtEpochMillis }
+                        )
+                        PreferenceRanker.applyExploration(
+                            sortedItems = ranked,
+                            resultOf = {
+                                it.rankedResult ?: RankedDealResult(
+                                    score = 50.0,
+                                    stepUsed = com.example.scout.domain.learning.RankingStep.NEEDS_LLM,
+                                    confidence = 0.0,
+                                    reasons = emptyList()
+                                )
+                            },
+                            withExplorationFlag = { item ->
+                                val res = item.rankedResult
+                                if (res != null) {
+                                    item.copy(rankedResult = res.copy(isExploration = true))
+                                } else {
+                                    item
+                                }
+                            }
+                        )
+                    } else {
+                        items.sortedWith(
+                            compareByDescending<DealFeedItem> { it.effectiveRankScore(nowEpochMillis) }
+                                .thenBy { it.evaluation.verdict.sortOrder }
+                                .thenBy { it.confidenceRank }
+                                .thenByDescending { it.deal.receivedAtEpochMillis }
+                        )
+                    }
+                }
                 DealSortOption.PRICE_LOW_TO_HIGH -> items.sortedWith(
                     compareBy<DealFeedItem> { it.enrichment?.sellingPriceInr == null }
                         .thenBy { it.enrichment?.sellingPriceInr ?: Double.MAX_VALUE }

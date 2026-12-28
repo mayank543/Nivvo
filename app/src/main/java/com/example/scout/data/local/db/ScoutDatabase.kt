@@ -15,9 +15,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DealEnrichmentEntity::class,
         PriceObservationEntity::class,
         DealFeedbackEntity::class,
-        PreferenceEventEntity::class
+        PreferenceEventEntity::class,
+        SharedItemEntity::class,
+        ItemEmbeddingEntity::class,
+        PreferenceModelStateEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 @TypeConverters(RoomConverters::class)
@@ -29,6 +32,9 @@ abstract class ScoutDatabase : RoomDatabase() {
     abstract fun priceObservationDao(): PriceObservationDao
     abstract fun dealFeedbackDao(): DealFeedbackDao
     abstract fun preferenceEventDao(): PreferenceEventDao
+    abstract fun sharedItemDao(): SharedItemDao
+    abstract fun itemEmbeddingDao(): ItemEmbeddingDao
+    abstract fun preferenceModelStateDao(): PreferenceModelStateDao
 
     companion object {
         const val DATABASE_NAME = "scout.db"
@@ -161,13 +167,79 @@ abstract class ScoutDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `shared_items` (
+                        `id` TEXT NOT NULL,
+                        `fingerprint` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `raw_url` TEXT,
+                        `local_image_path` TEXT,
+                        `user_note` TEXT NOT NULL,
+                        `intent` TEXT NOT NULL,
+                        `extracted_tags` TEXT NOT NULL,
+                        `needs_context` INTEGER NOT NULL,
+                        `created_at_epoch_millis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS `index_shared_items_fingerprint`
+                    ON `shared_items` (`fingerprint`)
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE INDEX IF NOT EXISTS `index_shared_items_created_at_epoch_millis`
+                    ON `shared_items` (`created_at_epoch_millis`)
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `item_embeddings` (
+                        `fingerprint` TEXT NOT NULL,
+                        `model_signature` TEXT NOT NULL,
+                        `dimension` INTEGER NOT NULL,
+                        `vector_blob` BLOB NOT NULL,
+                        `updated_at_epoch_millis` INTEGER NOT NULL,
+                        PRIMARY KEY(`fingerprint`, `model_signature`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `preference_model_state` (
+                        `id` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `weights_json` TEXT NOT NULL,
+                        `validation_score` REAL NOT NULL,
+                        `sample_count` INTEGER NOT NULL,
+                        `is_active` INTEGER NOT NULL,
+                        `created_at_epoch_millis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE INDEX IF NOT EXISTS `index_preference_model_state_kind_is_active`
+                    ON `preference_model_state` (`kind`, `is_active`)
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun create(context: Context): ScoutDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 ScoutDatabase::class.java,
                 DATABASE_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

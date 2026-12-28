@@ -16,4 +16,6 @@ interface UserPreferencesRepository {
     suspend fun archiveDealIds(dealIds: List<String>)
     suspend fun restoreDealIds(dealIds: List<String>)
     suspend fun setPreferenceLearningEnabled(enabled: Boolean)
+    suspend fun setLearnedKeyHidden(key: String, hidden: Boolean)
+    suspend fun setManualLearnedOverride(key: String, weight: Double?)
 }

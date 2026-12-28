@@ -8,15 +8,21 @@ import com.example.scout.data.local.db.ScoutDatabase
 import com.example.scout.data.local.prefs.DataStoreUserPreferencesRepository
 import com.example.scout.data.repository.RoomDealFeedbackRepository
 import com.example.scout.data.repository.RoomDealRepository
+import com.example.scout.data.repository.RoomItemEmbeddingRepository
 import com.example.scout.data.repository.RoomPreferenceEventRepository
+import com.example.scout.data.repository.RoomPreferenceModelRepository
 import com.example.scout.data.repository.RoomPriceHistoryRepository
+import com.example.scout.data.repository.RoomSharedItemRepository
 import com.example.scout.data.repository.RoomWishlistRepository
 import com.example.scout.domain.extraction.ProductEnricher
 import com.example.scout.domain.ingestion.IngestRawDealUseCase
 import com.example.scout.domain.repository.DealFeedbackRepository
 import com.example.scout.domain.repository.DealRepository
+import com.example.scout.domain.repository.ItemEmbeddingRepository
 import com.example.scout.domain.repository.PreferenceEventRepository
+import com.example.scout.domain.repository.PreferenceModelRepository
 import com.example.scout.domain.repository.PriceHistoryRepository
+import com.example.scout.domain.repository.SharedItemRepository
 import com.example.scout.domain.repository.UserPreferencesRepository
 import com.example.scout.domain.repository.WishlistRepository
 
@@ -38,6 +44,12 @@ class AppContainer(context: Context) {
         RoomDealFeedbackRepository(database.dealFeedbackDao())
     val preferenceEventRepository: PreferenceEventRepository =
         RoomPreferenceEventRepository(database.preferenceEventDao())
+    val sharedItemRepository: SharedItemRepository =
+        RoomSharedItemRepository(database.sharedItemDao())
+    val itemEmbeddingRepository: ItemEmbeddingRepository =
+        RoomItemEmbeddingRepository(database.itemEmbeddingDao())
+    val preferenceModelRepository: PreferenceModelRepository =
+        RoomPreferenceModelRepository(database.preferenceModelStateDao())
     val ingestRawDealUseCase: IngestRawDealUseCase = IngestRawDealUseCase(dealRepository)
     val productEnricher: ProductEnricher = ProductEnricher(HttpProductPageFetcher())
     val userPreferencesRepository: UserPreferencesRepository =

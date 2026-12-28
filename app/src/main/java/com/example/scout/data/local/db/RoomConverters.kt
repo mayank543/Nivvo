@@ -2,7 +2,10 @@ package com.example.scout.data.local.db
 
 import androidx.room.TypeConverter
 import com.example.scout.domain.learning.IntentScope
+import com.example.scout.domain.learning.ModelKind
 import com.example.scout.domain.learning.PreferenceEventType
+import com.example.scout.domain.learning.SharedItemIntent
+import com.example.scout.domain.learning.SharedItemKind
 import com.example.scout.domain.learning.SignalStrength
 import com.example.scout.domain.model.DealFeedbackStatus
 import com.example.scout.domain.model.DealSource
@@ -73,4 +76,25 @@ class RoomConverters {
     @TypeConverter
     fun decodeIntentScope(name: String): IntentScope =
         IntentScope.entries.firstOrNull { it.name == name } ?: IntentScope.TASTE
+
+    @TypeConverter
+    fun encodeSharedItemKind(kind: SharedItemKind): String = kind.name
+
+    @TypeConverter
+    fun decodeSharedItemKind(name: String): SharedItemKind =
+        SharedItemKind.entries.firstOrNull { it.name == name } ?: SharedItemKind.TEXT
+
+    @TypeConverter
+    fun encodeSharedItemIntent(intent: SharedItemIntent): String = intent.name
+
+    @TypeConverter
+    fun decodeSharedItemIntent(name: String): SharedItemIntent =
+        SharedItemIntent.entries.firstOrNull { it.name == name } ?: SharedItemIntent.LIKE_STYLE
+
+    @TypeConverter
+    fun encodeModelKind(kind: ModelKind): String = kind.name
+
+    @TypeConverter
+    fun decodeModelKind(name: String): ModelKind =
+        ModelKind.entries.firstOrNull { it.name == name } ?: ModelKind.RULES
 }

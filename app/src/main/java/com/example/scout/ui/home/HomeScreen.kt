@@ -695,6 +695,24 @@ private fun CapturedDealCard(
                         modifier = Modifier.weight(1f)
                     ) {
                         VerdictBadge(evaluation.verdict)
+                        if (item.rankedResult?.isExploration == true) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.home_discover_badge),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.2.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    maxLines = 1
+                                )
+                            }
+                        }
                         Text(
                             text = "$sourceLabel · $relativeTime",
                             style = MaterialTheme.typography.labelMedium.copy(
@@ -828,6 +846,18 @@ private fun CapturedDealCard(
                                     text = evaluation.explanation,
                                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                                     color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            item.rankedResult?.let { ranked ->
+                                val reasonSummary = ranked.reasons.joinToString(", ")
+                                Text(
+                                    text = if (reasonSummary.isNotEmpty()) {
+                                        "${ranked.stepUsed.label} · $reasonSummary"
+                                    } else {
+                                        ranked.stepUsed.label
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                             if (enrichment != null || item.entities?.hasDisplayableMeta == true) {

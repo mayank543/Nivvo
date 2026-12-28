@@ -31,8 +31,11 @@ import com.example.scout.data.extraction.HttpProductPageFetcher
 import com.example.scout.data.ingestion.NotificationDiagnostics
 import com.example.scout.data.repository.InMemoryDealFeedbackRepository
 import com.example.scout.data.repository.InMemoryDealRepository
+import com.example.scout.data.repository.InMemoryItemEmbeddingRepository
 import com.example.scout.data.repository.InMemoryPreferenceEventRepository
+import com.example.scout.data.repository.InMemoryPreferenceModelRepository
 import com.example.scout.data.repository.InMemoryPriceHistoryRepository
+import com.example.scout.data.repository.InMemorySharedItemRepository
 import com.example.scout.data.repository.InMemoryWishlistRepository
 import com.example.scout.domain.extraction.ProductEnricher
 import com.example.scout.domain.ingestion.IngestRawDealUseCase
@@ -40,8 +43,11 @@ import com.example.scout.domain.model.AlertThreshold
 import com.example.scout.domain.model.UserPreferences
 import com.example.scout.domain.repository.DealFeedbackRepository
 import com.example.scout.domain.repository.DealRepository
+import com.example.scout.domain.repository.ItemEmbeddingRepository
 import com.example.scout.domain.repository.PreferenceEventRepository
+import com.example.scout.domain.repository.PreferenceModelRepository
 import com.example.scout.domain.repository.PriceHistoryRepository
+import com.example.scout.domain.repository.SharedItemRepository
 import com.example.scout.domain.repository.UserPreferencesRepository
 import com.example.scout.domain.repository.WishlistRepository
 import com.example.scout.ui.home.HomeRoute
@@ -65,6 +71,9 @@ fun ScoutApp(
     priceHistoryRepository: PriceHistoryRepository = rememberDefaultPriceHistoryRepository(),
     dealFeedbackRepository: DealFeedbackRepository = rememberDefaultFeedbackRepository(),
     preferenceEventRepository: PreferenceEventRepository = rememberDefaultPreferenceEventRepository(),
+    sharedItemRepository: SharedItemRepository = rememberDefaultSharedItemRepository(),
+    itemEmbeddingRepository: ItemEmbeddingRepository = rememberDefaultItemEmbeddingRepository(),
+    preferenceModelRepository: PreferenceModelRepository = rememberDefaultPreferenceModelRepository(),
     ingestRawDealUseCase: IngestRawDealUseCase = rememberDefaultIngestUseCase(dealRepository),
     productEnricher: ProductEnricher = rememberDefaultProductEnricher(),
     userPreferencesRepository: UserPreferencesRepository = rememberDefaultPreferencesRepository(),
@@ -129,7 +138,10 @@ fun ScoutApp(
                         ingestRawDealUseCase = ingestRawDealUseCase,
                         productEnricher = productEnricher,
                         notifier = notifier,
-                        preferenceEventRepository = preferenceEventRepository
+                        preferenceEventRepository = preferenceEventRepository,
+                        sharedItemRepository = sharedItemRepository,
+                        itemEmbeddingRepository = itemEmbeddingRepository,
+                        preferenceModelRepository = preferenceModelRepository
                     )
                 )
                 HomeRoute(
@@ -157,7 +169,9 @@ fun ScoutApp(
                 val viewModel: SettingsViewModel = viewModel(
                     factory = SettingsViewModel.factory(
                         preferencesRepository = userPreferencesRepository,
-                        preferenceEventRepository = preferenceEventRepository
+                        preferenceEventRepository = preferenceEventRepository,
+                        sharedItemRepository = sharedItemRepository,
+                        preferenceModelRepository = preferenceModelRepository
                     )
                 )
                 SettingsRoute(
@@ -202,6 +216,30 @@ private fun rememberDefaultPreferenceEventRepository(): PreferenceEventRepositor
     val app = LocalContext.current.applicationContext as? ScoutApplication
     return remember(app) {
         app?.appContainer?.preferenceEventRepository ?: InMemoryPreferenceEventRepository()
+    }
+}
+
+@Composable
+private fun rememberDefaultSharedItemRepository(): SharedItemRepository {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app) {
+        app?.appContainer?.sharedItemRepository ?: InMemorySharedItemRepository()
+    }
+}
+
+@Composable
+private fun rememberDefaultItemEmbeddingRepository(): ItemEmbeddingRepository {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app) {
+        app?.appContainer?.itemEmbeddingRepository ?: InMemoryItemEmbeddingRepository()
+    }
+}
+
+@Composable
+private fun rememberDefaultPreferenceModelRepository(): PreferenceModelRepository {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app) {
+        app?.appContainer?.preferenceModelRepository ?: InMemoryPreferenceModelRepository()
     }
 }
 
@@ -283,6 +321,20 @@ private class PreviewUserPreferencesRepository : UserPreferencesRepository {
     }
     override suspend fun setPreferenceLearningEnabled(enabled: Boolean) {
         state.update { it.copy(preferenceLearningEnabled = enabled) }
+    }
+    override suspend fun setLearnedKeyHidden(key: String, hidden: Boolean) {
+        state.update { current ->
+            val updated = if (hidden) (current.hiddenLearnedKeys + key).distinct()
+            else current.hiddenLearnedKeys.filterNot { it == key }
+            current.copy(hiddenLearnedKeys = updated)
+        }
+    }
+    override suspend fun setManualLearnedOverride(key: String, weight: Double?) {
+        state.update { current ->
+            val updated = if (weight != null) current.manualLearnedOverrides + (key to weight)
+            else current.manualLearnedOverrides - key
+            current.copy(manualLearnedOverrides = updated)
+        }
     }
 }
 

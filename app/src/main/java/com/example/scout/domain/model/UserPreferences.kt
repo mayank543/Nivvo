@@ -36,5 +36,7 @@ data class UserPreferences(
     val hideWomensAndKids: Boolean = true,
     val hideUnrelatedCategories: Boolean = true,
     val archivedDealIds: List<String> = emptyList(),
-    val preferenceLearningEnabled: Boolean = false
+    val preferenceLearningEnabled: Boolean = false,
+    val hiddenLearnedKeys: List<String> = emptyList(),
+    val manualLearnedOverrides: Map<String, Double> = emptyMap()
 )

@@ -39,6 +39,8 @@ class DataStoreUserPreferencesRepository(
         val HIDE_UNRELATED_CATEGORIES = booleanPreferencesKey("hide_unrelated_categories")
         val ARCHIVED_DEAL_IDS = stringPreferencesKey("archived_deal_ids")
         val PREFERENCE_LEARNING_ENABLED = booleanPreferencesKey("preference_learning_enabled")
+        val HIDDEN_LEARNED_KEYS = stringPreferencesKey("hidden_learned_keys")
+        val MANUAL_LEARNED_OVERRIDES = stringPreferencesKey("manual_learned_overrides")
     }
 
     override fun observe(): Flow<UserPreferences> =
@@ -54,6 +56,21 @@ class DataStoreUserPreferencesRepository(
                 ?.let(StringListCodec::decode)
                 ?: emptyList()
 
+            val hiddenKeys = prefs[Keys.HIDDEN_LEARNED_KEYS]
+                ?.let(StringListCodec::decode)
+                ?: emptyList()
+            val overrides = prefs[Keys.MANUAL_LEARNED_OVERRIDES]
+                ?.let(StringListCodec::decode)
+                ?.mapNotNull { entry ->
+                    val sep = entry.lastIndexOf('=')
+                    if (sep <= 0) return@mapNotNull null
+                    val key = entry.substring(0, sep)
+                    val value = entry.substring(sep + 1).toDoubleOrNull() ?: return@mapNotNull null
+                    key to value
+                }
+                ?.toMap()
+                ?: emptyMap()
+
             UserPreferences(
                 currencyCode = prefs[Keys.CURRENCY_CODE] ?: "INR",
                 notificationIngestionEnabled = prefs[Keys.NOTIFICATION_INGESTION_ENABLED] ?: false,
@@ -64,7 +81,9 @@ class DataStoreUserPreferencesRepository(
                 hideWomensAndKids = prefs[Keys.HIDE_WOMENS_AND_KIDS] ?: true,
                 hideUnrelatedCategories = prefs[Keys.HIDE_UNRELATED_CATEGORIES] ?: true,
                 archivedDealIds = archivedIds,
-                preferenceLearningEnabled = prefs[Keys.PREFERENCE_LEARNING_ENABLED] ?: false
+                preferenceLearningEnabled = prefs[Keys.PREFERENCE_LEARNING_ENABLED] ?: false,
+                hiddenLearnedKeys = hiddenKeys,
+                manualLearnedOverrides = overrides
             )
         }
 
@@ -147,6 +166,32 @@ class DataStoreUserPreferencesRepository(
     override suspend fun setPreferenceLearningEnabled(enabled: Boolean) {
         context.userPreferencesDataStore.edit { prefs ->
             prefs[Keys.PREFERENCE_LEARNING_ENABLED] = enabled
+        }
+    }
+
+    override suspend fun setLearnedKeyHidden(key: String, hidden: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            val current = prefs[Keys.HIDDEN_LEARNED_KEYS]
+                ?.let(StringListCodec::decode)
+                ?.filterNot { it == key }
+                ?: emptyList()
+            val updated = if (hidden) current + key else current
+            prefs[Keys.HIDDEN_LEARNED_KEYS] = StringListCodec.encode(updated)
+        }
+    }
+
+    override suspend fun setManualLearnedOverride(key: String, weight: Double?) {
+        context.userPreferencesDataStore.edit { prefs ->
+            val current = prefs[Keys.MANUAL_LEARNED_OVERRIDES]
+                ?.let(StringListCodec::decode)
+                ?.filterNot { it.startsWith("$key=") }
+                ?: emptyList()
+            val updated = if (weight != null) {
+                current + "$key=${weight.coerceIn(-1.0, 1.0)}"
+            } else {
+                current
+            }
+            prefs[Keys.MANUAL_LEARNED_OVERRIDES] = StringListCodec.encode(updated)
         }
     }
 }

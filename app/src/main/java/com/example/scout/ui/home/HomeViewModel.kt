@@ -12,20 +12,37 @@ import com.example.scout.domain.extraction.PlatformSaleDetector
 import com.example.scout.domain.extraction.ProductEnricher
 import com.example.scout.domain.filtering.NoiseFilterPolicy
 import com.example.scout.domain.ingestion.IngestRawDealUseCase
+import com.example.scout.domain.learning.ClassifierWeights
+import com.example.scout.domain.learning.HashedTokenEmbeddingProvider
+import com.example.scout.domain.learning.ItemEmbedding
+import com.example.scout.domain.learning.ModelKind
+import com.example.scout.domain.learning.PreferenceEvent
 import com.example.scout.domain.learning.PreferenceEventFactory
 import com.example.scout.domain.learning.PreferenceEventType
+import com.example.scout.domain.learning.PreferenceModelState
+import com.example.scout.domain.learning.PreferenceProfileBuilder
+import com.example.scout.domain.learning.PreferenceRanker
+import com.example.scout.domain.learning.SharedItem
+import com.example.scout.domain.learning.SharedItemIntent
+import com.example.scout.domain.learning.VectorMath
 import com.example.scout.domain.matching.DealMatcher
+import com.example.scout.domain.model.DealFeedback
 import com.example.scout.domain.model.DealFeedbackStatus
 import com.example.scout.domain.model.DealIngestionOutcome
 import com.example.scout.domain.model.DealSource
 import com.example.scout.domain.model.EnrichmentOutcome
+import com.example.scout.domain.model.ExtractedProduct
 import com.example.scout.domain.model.RawDealInput
 import com.example.scout.domain.model.UserPreferences
+import com.example.scout.domain.model.WishlistItem
 import com.example.scout.domain.pricing.PriceAnalyzer
 import com.example.scout.domain.repository.DealFeedbackRepository
 import com.example.scout.domain.repository.DealRepository
+import com.example.scout.domain.repository.ItemEmbeddingRepository
 import com.example.scout.domain.repository.PreferenceEventRepository
+import com.example.scout.domain.repository.PreferenceModelRepository
 import com.example.scout.domain.repository.PriceHistoryRepository
+import com.example.scout.domain.repository.SharedItemRepository
 import com.example.scout.domain.repository.UserPreferencesRepository
 import com.example.scout.domain.repository.WishlistRepository
 import kotlinx.coroutines.delay
@@ -34,6 +51,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -48,6 +66,9 @@ class HomeViewModel(
     private val productEnricher: ProductEnricher,
     private val notifier: ScoutNotifier? = null,
     private val preferenceEventRepository: PreferenceEventRepository? = null,
+    private val sharedItemRepository: SharedItemRepository? = null,
+    private val itemEmbeddingRepository: ItemEmbeddingRepository? = null,
+    private val preferenceModelRepository: PreferenceModelRepository? = null,
     private val clock: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
@@ -68,8 +89,29 @@ class HomeViewModel(
         val isRefreshing: Boolean
     )
 
-    private val eventsFlow = preferenceEventRepository?.observeRecent()
-        ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    private data class LearningSnapshot(
+        val events: List<PreferenceEvent>,
+        val sharedItems: List<SharedItem>,
+        val embeddings: Map<String, ItemEmbedding>,
+        val activeModel: PreferenceModelState?
+    )
+
+    private val eventsFlow = preferenceEventRepository?.observeRecent() ?: flowOf(emptyList())
+    private val sharedFlow = sharedItemRepository?.observeAll() ?: flowOf(emptyList())
+    private val fallbackEmbeddingSig = HashedTokenEmbeddingProvider().modelSignature
+    private val embeddingsFlow = itemEmbeddingRepository?.observeBySignature(fallbackEmbeddingSig)
+        ?: flowOf(emptyMap())
+    private val modelFlow = preferenceModelRepository?.observeActive(ModelKind.CLASSIFIER)
+        ?: flowOf(null)
+
+    private val learningFlow = combine(
+        eventsFlow,
+        sharedFlow,
+        embeddingsFlow,
+        modelFlow
+    ) { events, shared, embeddings, model ->
+        LearningSnapshot(events, shared, embeddings, model)
+    }
 
     val uiState: StateFlow<HomeUiState> = combine(
         dealRepository.observeRecent(),
@@ -96,28 +138,70 @@ class HomeViewModel(
                 isRefreshing = values[6] as Boolean
             )
         },
-        eventsFlow
+        learningFlow
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val deals = values[0] as List<RawDealInput>
         @Suppress("UNCHECKED_CAST")
-        val enrichments = values[1] as Map<String, com.example.scout.domain.model.ExtractedProduct>
+        val enrichments = values[1] as Map<String, ExtractedProduct>
         @Suppress("UNCHECKED_CAST")
-        val wishlist = values[2] as List<com.example.scout.domain.model.WishlistItem>
+        val wishlist = values[2] as List<WishlistItem>
         @Suppress("UNCHECKED_CAST")
-        val feedbackMap = values[3] as Map<String, com.example.scout.domain.model.DealFeedback>
+        val feedbackMap = values[3] as Map<String, DealFeedback>
         val controls = values[4] as UiControls
-        @Suppress("UNCHECKED_CAST")
-        val events = values[5] as List<com.example.scout.domain.learning.PreferenceEvent>
+        val learning = values[5] as LearningSnapshot
 
-        // Events are ordered newest-first; keep the latest THUMBS_UP / THUMBS_DOWN per fingerprint.
+        val learningEnabled = controls.preferences.preferenceLearningEnabled
+        val now = clock()
+
+        // Keep the latest THUMBS_UP / THUMBS_DOWN per fingerprint.
         val latestVoteByFingerprint = mutableMapOf<String, PreferenceEventType>()
-        for (event in events) {
+        for (event in learning.events) {
             if (event.fingerprint !in latestVoteByFingerprint &&
-                (event.eventType == PreferenceEventType.THUMBS_UP || event.eventType == PreferenceEventType.THUMBS_DOWN)
+                (event.eventType == PreferenceEventType.THUMBS_UP ||
+                    event.eventType == PreferenceEventType.THUMBS_DOWN)
             ) {
                 latestVoteByFingerprint[event.fingerprint] = event.eventType
             }
+        }
+
+        val profile = if (learningEnabled) {
+            PreferenceProfileBuilder.rebuild(
+                events = learning.events,
+                nowEpochMillis = now,
+                hiddenKeys = controls.preferences.hiddenLearnedKeys.toSet(),
+                manualOverrides = controls.preferences.manualLearnedOverrides
+            )
+        } else {
+            null
+        }
+        val activeClassifier = if (learningEnabled) {
+            learning.activeModel?.let { ClassifierWeights.fromJson(it.weightsJson) }
+        } else {
+            null
+        }
+
+        val likedFingerprints = if (learningEnabled) {
+            (learning.events.filter {
+                it.eventType in setOf(
+                    PreferenceEventType.THUMBS_UP,
+                    PreferenceEventType.SAVE,
+                    PreferenceEventType.PURCHASED
+                )
+            }.map { it.fingerprint } + learning.sharedItems.filter {
+                it.intent == SharedItemIntent.LIKE_STYLE || it.intent == SharedItemIntent.WANT_SIMILAR
+            }.map { it.fingerprint }).toSet()
+        } else {
+            emptySet()
+        }
+        val dislikedFingerprints = if (learningEnabled) {
+            (learning.events.filter {
+                it.eventType in setOf(PreferenceEventType.THUMBS_DOWN, PreferenceEventType.DISMISS)
+            }.map { it.fingerprint } + learning.sharedItems.filter {
+                it.intent == SharedItemIntent.NOT_MY_STYLE
+            }.map { it.fingerprint }).toSet()
+        } else {
+            emptySet()
         }
 
         val visibleItems = mutableListOf<DealFeedItem>()
@@ -125,7 +209,6 @@ class HomeViewModel(
         val archivedItems = mutableListOf<DealFeedItem>()
         val archivedSalesRaw = mutableListOf<PlatformSale>()
         var hiddenNoise = 0
-        val now = clock()
         val wishlistById = wishlist.associateBy { it.id }
         val archivedSet = controls.preferences.archivedDealIds.toSet()
 
@@ -149,6 +232,7 @@ class HomeViewModel(
                             enrichment = enrichment,
                             evaluation = evaluation,
                             feedbackStatus = feedbackMap[deal.id]?.status,
+                            thumbVote = latestVoteByFingerprint[deal.fingerprint],
                             isEnriching = deal.id in controls.loadingIds,
                             entities = entities
                         )
@@ -158,14 +242,7 @@ class HomeViewModel(
             }
 
             val matchedItem = evaluation.matchedWishlistItemId?.let { wishlistById[it] }
-
-            val isWomensOrKidsBlocked = NoiseFilterPolicy.isExcludedByWomensOrKids(
-                deal = deal,
-                enrichment = enrichment,
-                preferences = controls.preferences,
-                matchedWishlistItem = matchedItem
-            )
-            if (isWomensOrKidsBlocked) {
+            if (NoiseFilterPolicy.isExcludedByWomensOrKids(deal, enrichment, controls.preferences, matchedItem)) {
                 hiddenNoise++
                 continue
             }
@@ -190,6 +267,28 @@ class HomeViewModel(
                 continue
             }
 
+            val rankedResult = if (learningEnabled && profile != null) {
+                val candVec = learning.embeddings[deal.fingerprint]?.vector
+                val embDelta = if (candVec != null && (likedFingerprints.isNotEmpty() || dislikedFingerprints.isNotEmpty())) {
+                    val posVecs = (likedFingerprints - deal.fingerprint).mapNotNull { learning.embeddings[it]?.vector }
+                    val negVecs = (dislikedFingerprints - deal.fingerprint).mapNotNull { learning.embeddings[it]?.vector }
+                    if (posVecs.isEmpty() && negVecs.isEmpty()) null
+                    else VectorMath.tasteDelta(candVec, posVecs, negVecs)
+                } else {
+                    null
+                }
+                PreferenceRanker.rankOne(
+                    evaluation = evaluation,
+                    entities = entities,
+                    profile = profile,
+                    embeddingDelta = embDelta,
+                    classifier = activeClassifier,
+                    hasVerifiedPrice = enrichment?.sellingPriceInr != null
+                )
+            } else {
+                null
+            }
+
             visibleItems.add(
                 DealFeedItem(
                     deal = deal,
@@ -198,7 +297,8 @@ class HomeViewModel(
                     feedbackStatus = feedbackMap[deal.id]?.status,
                     thumbVote = latestVoteByFingerprint[deal.fingerprint],
                     isEnriching = deal.id in controls.loadingIds,
-                    entities = entities
+                    entities = entities,
+                    rankedResult = rankedResult
                 )
             )
         }
@@ -221,7 +321,7 @@ class HomeViewModel(
             addDealDraft = controls.draft,
             isRefreshing = controls.isRefreshing,
             nowEpochMillis = now,
-            preferenceLearningEnabled = controls.preferences.preferenceLearningEnabled
+            preferenceLearningEnabled = learningEnabled
         )
     }.stateIn(
         scope = viewModelScope,
@@ -266,16 +366,16 @@ class HomeViewModel(
         emptyErrorMessage: String,
         onOutcome: (DealIngestionOutcome) -> Unit
     ) {
-        val draft = addDealDraft.value ?: return
-        if (draft.text.isBlank()) {
-            addDealDraft.value = draft.copy(error = emptyErrorMessage)
+        val current = addDealDraft.value ?: return
+        if (current.text.trim().isEmpty()) {
+            addDealDraft.value = current.copy(error = emptyErrorMessage)
             return
         }
         viewModelScope.launch {
             val outcome = ingestRawDealUseCase(
                 source = DealSource.MANUAL,
-                rawTitle = draft.title,
-                rawText = draft.text
+                rawTitle = current.title,
+                rawText = current.text
             )
             addDealDraft.value = null
             onOutcome(outcome)
@@ -326,6 +426,7 @@ class HomeViewModel(
         val next = if (current == clicked) null else clicked
         val item = uiState.value.allItems.firstOrNull { it.deal.id == dealId }
         val rank = currentRankOf(dealId)
+        val baselineRank = uiState.value.baselineRankOf(dealId)
         viewModelScope.launch {
             val now = clock()
             feedbackRepository.setFeedback(dealId, next, now)
@@ -337,7 +438,7 @@ class HomeViewModel(
                     null -> if (current == DealFeedbackStatus.SAVED) PreferenceEventType.UNSAVE else null
                 }
                 if (eventType != null) {
-                    logEventIfEnabled(item, eventType, rank, now)
+                    logEventIfEnabled(item, eventType, rank, baselineRank, now)
                 }
             }
         }
@@ -345,16 +446,18 @@ class HomeViewModel(
 
     fun recordDealOpen(item: DealFeedItem) {
         val rank = currentRankOf(item.deal.id)
+        val baselineRank = uiState.value.baselineRankOf(item.deal.id)
         viewModelScope.launch {
-            logEventIfEnabled(item, PreferenceEventType.OPEN, rank, clock())
+            logEventIfEnabled(item, PreferenceEventType.OPEN, rank, baselineRank, clock())
         }
     }
 
     fun recordThumbVote(item: DealFeedItem, isUp: Boolean) {
         val eventType = if (isUp) PreferenceEventType.THUMBS_UP else PreferenceEventType.THUMBS_DOWN
         val rank = currentRankOf(item.deal.id)
+        val baselineRank = uiState.value.baselineRankOf(item.deal.id)
         viewModelScope.launch {
-            logEventIfEnabled(item, eventType, rank, clock())
+            logEventIfEnabled(item, eventType, rank, baselineRank, clock())
         }
     }
 
@@ -366,14 +469,14 @@ class HomeViewModel(
         val candidates = state.visibleItems.mapIndexedNotNull { index, item ->
             val hasInteraction = item.feedbackStatus != null || item.thumbVote != null
             if (!hasInteraction && item.deal.receivedAtEpochMillis <= staleCutoff) {
-                item to (index + 1)
+                Triple(item, index + 1, state.baselineRankOf(item.deal.id))
             } else {
                 null
             }
         }
         if (candidates.isEmpty()) return
         viewModelScope.launch {
-            for ((item, rank) in candidates) {
+            for ((item, rank, baseline) in candidates) {
                 val event = PreferenceEventFactory.create(
                     itemId = item.deal.id,
                     fingerprint = item.deal.fingerprint,
@@ -381,7 +484,7 @@ class HomeViewModel(
                     entities = item.entities,
                     title = item.displayTitle,
                     rankAtEvent = rank,
-                    baselineRankAtEvent = rank,
+                    baselineRankAtEvent = baseline,
                     nowEpochMillis = now
                 )
                 preferenceEventRepository.recordIfAbsent(event)
@@ -410,7 +513,15 @@ class HomeViewModel(
             val now = clock()
             preferencesRepository.archiveDealIds(dealIds)
             dealIds.forEach { id ->
-                snapshot[id]?.let { logEventIfEnabled(it, PreferenceEventType.ARCHIVE, currentRankOf(id), now) }
+                snapshot[id]?.let {
+                    logEventIfEnabled(
+                        it,
+                        PreferenceEventType.ARCHIVE,
+                        currentRankOf(id),
+                        uiState.value.baselineRankOf(id),
+                        now
+                    )
+                }
             }
         }
     }
@@ -422,7 +533,9 @@ class HomeViewModel(
             val now = clock()
             preferencesRepository.restoreDealIds(dealIds)
             dealIds.forEach { id ->
-                snapshot[id]?.let { logEventIfEnabled(it, PreferenceEventType.RESTORE, null, now) }
+                snapshot[id]?.let {
+                    logEventIfEnabled(it, PreferenceEventType.RESTORE, null, null, now)
+                }
             }
         }
     }
@@ -436,6 +549,7 @@ class HomeViewModel(
         item: DealFeedItem,
         eventType: PreferenceEventType,
         rank: Int?,
+        baselineRank: Int?,
         nowEpochMillis: Long
     ) {
         val repo = preferenceEventRepository ?: return
@@ -447,7 +561,7 @@ class HomeViewModel(
             entities = item.entities,
             title = item.displayTitle,
             rankAtEvent = rank,
-            baselineRankAtEvent = rank,
+            baselineRankAtEvent = baselineRank,
             nowEpochMillis = nowEpochMillis
         )
         repo.record(event)
@@ -463,7 +577,10 @@ class HomeViewModel(
             ingestRawDealUseCase: IngestRawDealUseCase,
             productEnricher: ProductEnricher,
             notifier: ScoutNotifier?,
-            preferenceEventRepository: PreferenceEventRepository? = null
+            preferenceEventRepository: PreferenceEventRepository? = null,
+            sharedItemRepository: SharedItemRepository? = null,
+            itemEmbeddingRepository: ItemEmbeddingRepository? = null,
+            preferenceModelRepository: PreferenceModelRepository? = null
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -479,7 +596,10 @@ class HomeViewModel(
                     ingestRawDealUseCase = ingestRawDealUseCase,
                     productEnricher = productEnricher,
                     notifier = notifier,
-                    preferenceEventRepository = preferenceEventRepository
+                    preferenceEventRepository = preferenceEventRepository,
+                    sharedItemRepository = sharedItemRepository,
+                    itemEmbeddingRepository = itemEmbeddingRepository,
+                    preferenceModelRepository = preferenceModelRepository
                 ) as T
             }
         }
