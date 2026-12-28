@@ -12,6 +12,8 @@ import com.example.scout.domain.extraction.PlatformSaleDetector
 import com.example.scout.domain.extraction.ProductEnricher
 import com.example.scout.domain.filtering.NoiseFilterPolicy
 import com.example.scout.domain.ingestion.IngestRawDealUseCase
+import com.example.scout.domain.learning.PreferenceEventFactory
+import com.example.scout.domain.learning.PreferenceEventType
 import com.example.scout.domain.matching.DealMatcher
 import com.example.scout.domain.model.DealFeedbackStatus
 import com.example.scout.domain.model.DealIngestionOutcome
@@ -22,6 +24,7 @@ import com.example.scout.domain.model.UserPreferences
 import com.example.scout.domain.pricing.PriceAnalyzer
 import com.example.scout.domain.repository.DealFeedbackRepository
 import com.example.scout.domain.repository.DealRepository
+import com.example.scout.domain.repository.PreferenceEventRepository
 import com.example.scout.domain.repository.PriceHistoryRepository
 import com.example.scout.domain.repository.UserPreferencesRepository
 import com.example.scout.domain.repository.WishlistRepository
@@ -44,6 +47,7 @@ class HomeViewModel(
     private val ingestRawDealUseCase: IngestRawDealUseCase,
     private val productEnricher: ProductEnricher,
     private val notifier: ScoutNotifier? = null,
+    private val preferenceEventRepository: PreferenceEventRepository? = null,
     private val clock: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
@@ -63,6 +67,9 @@ class HomeViewModel(
         val refreshTick: Int,
         val isRefreshing: Boolean
     )
+
+    private val eventsFlow = preferenceEventRepository?.observeRecent()
+        ?: kotlinx.coroutines.flow.flowOf(emptyList())
 
     val uiState: StateFlow<HomeUiState> = combine(
         dealRepository.observeRecent(),
@@ -88,8 +95,31 @@ class HomeViewModel(
                 refreshTick = values[5] as Int,
                 isRefreshing = values[6] as Boolean
             )
+        },
+        eventsFlow
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val deals = values[0] as List<RawDealInput>
+        @Suppress("UNCHECKED_CAST")
+        val enrichments = values[1] as Map<String, com.example.scout.domain.model.ExtractedProduct>
+        @Suppress("UNCHECKED_CAST")
+        val wishlist = values[2] as List<com.example.scout.domain.model.WishlistItem>
+        @Suppress("UNCHECKED_CAST")
+        val feedbackMap = values[3] as Map<String, com.example.scout.domain.model.DealFeedback>
+        val controls = values[4] as UiControls
+        @Suppress("UNCHECKED_CAST")
+        val events = values[5] as List<com.example.scout.domain.learning.PreferenceEvent>
+
+        // Events are ordered newest-first; keep the latest THUMBS_UP / THUMBS_DOWN per fingerprint.
+        val latestVoteByFingerprint = mutableMapOf<String, PreferenceEventType>()
+        for (event in events) {
+            if (event.fingerprint !in latestVoteByFingerprint &&
+                (event.eventType == PreferenceEventType.THUMBS_UP || event.eventType == PreferenceEventType.THUMBS_DOWN)
+            ) {
+                latestVoteByFingerprint[event.fingerprint] = event.eventType
+            }
         }
-    ) { deals, enrichments, wishlist, feedbackMap, controls ->
+
         val visibleItems = mutableListOf<DealFeedItem>()
         val detectedSales = mutableListOf<PlatformSale>()
         val archivedItems = mutableListOf<DealFeedItem>()
@@ -166,6 +196,7 @@ class HomeViewModel(
                     enrichment = enrichment,
                     evaluation = evaluation,
                     feedbackStatus = feedbackMap[deal.id]?.status,
+                    thumbVote = latestVoteByFingerprint[deal.fingerprint],
                     isEnriching = deal.id in controls.loadingIds,
                     entities = entities
                 )
@@ -189,7 +220,8 @@ class HomeViewModel(
             sortOption = controls.sortOption,
             addDealDraft = controls.draft,
             isRefreshing = controls.isRefreshing,
-            nowEpochMillis = now
+            nowEpochMillis = now,
+            preferenceLearningEnabled = controls.preferences.preferenceLearningEnabled
         )
     }.stateIn(
         scope = viewModelScope,
@@ -292,8 +324,68 @@ class HomeViewModel(
 
     fun toggleFeedback(dealId: String, clicked: DealFeedbackStatus, current: DealFeedbackStatus?) {
         val next = if (current == clicked) null else clicked
+        val item = uiState.value.allItems.firstOrNull { it.deal.id == dealId }
+        val rank = currentRankOf(dealId)
         viewModelScope.launch {
-            feedbackRepository.setFeedback(dealId, next, clock())
+            val now = clock()
+            feedbackRepository.setFeedback(dealId, next, now)
+            if (item != null) {
+                val eventType = when (next) {
+                    DealFeedbackStatus.SAVED -> PreferenceEventType.SAVE
+                    DealFeedbackStatus.PURCHASED -> PreferenceEventType.PURCHASED
+                    DealFeedbackStatus.DISMISSED -> PreferenceEventType.DISMISS
+                    null -> if (current == DealFeedbackStatus.SAVED) PreferenceEventType.UNSAVE else null
+                }
+                if (eventType != null) {
+                    logEventIfEnabled(item, eventType, rank, now)
+                }
+            }
+        }
+    }
+
+    fun recordDealOpen(item: DealFeedItem) {
+        val rank = currentRankOf(item.deal.id)
+        viewModelScope.launch {
+            logEventIfEnabled(item, PreferenceEventType.OPEN, rank, clock())
+        }
+    }
+
+    fun recordThumbVote(item: DealFeedItem, isUp: Boolean) {
+        val eventType = if (isUp) PreferenceEventType.THUMBS_UP else PreferenceEventType.THUMBS_DOWN
+        val rank = currentRankOf(item.deal.id)
+        viewModelScope.launch {
+            logEventIfEnabled(item, eventType, rank, clock())
+        }
+    }
+
+    fun recordStaleIgnoredIfEligible() {
+        val state = uiState.value
+        if (!state.preferenceLearningEnabled || preferenceEventRepository == null) return
+        val now = clock()
+        val staleCutoff = now - 24L * 3_600_000L
+        val candidates = state.visibleItems.mapIndexedNotNull { index, item ->
+            val hasInteraction = item.feedbackStatus != null || item.thumbVote != null
+            if (!hasInteraction && item.deal.receivedAtEpochMillis <= staleCutoff) {
+                item to (index + 1)
+            } else {
+                null
+            }
+        }
+        if (candidates.isEmpty()) return
+        viewModelScope.launch {
+            for ((item, rank) in candidates) {
+                val event = PreferenceEventFactory.create(
+                    itemId = item.deal.id,
+                    fingerprint = item.deal.fingerprint,
+                    eventType = PreferenceEventType.IGNORE,
+                    entities = item.entities,
+                    title = item.displayTitle,
+                    rankAtEvent = rank,
+                    baselineRankAtEvent = rank,
+                    nowEpochMillis = now
+                )
+                preferenceEventRepository.recordIfAbsent(event)
+            }
         }
     }
 
@@ -313,16 +405,52 @@ class HomeViewModel(
 
     fun archiveDealIds(dealIds: List<String>) {
         if (dealIds.isEmpty()) return
+        val snapshot = uiState.value.allItems.associateBy { it.deal.id }
         viewModelScope.launch {
+            val now = clock()
             preferencesRepository.archiveDealIds(dealIds)
+            dealIds.forEach { id ->
+                snapshot[id]?.let { logEventIfEnabled(it, PreferenceEventType.ARCHIVE, currentRankOf(id), now) }
+            }
         }
     }
 
     fun restoreDealIds(dealIds: List<String>) {
         if (dealIds.isEmpty()) return
+        val snapshot = uiState.value.archivedItems.associateBy { it.deal.id }
         viewModelScope.launch {
+            val now = clock()
             preferencesRepository.restoreDealIds(dealIds)
+            dealIds.forEach { id ->
+                snapshot[id]?.let { logEventIfEnabled(it, PreferenceEventType.RESTORE, null, now) }
+            }
         }
+    }
+
+    private fun currentRankOf(dealId: String): Int? {
+        val index = uiState.value.visibleItems.indexOfFirst { it.deal.id == dealId }
+        return if (index >= 0) index + 1 else null
+    }
+
+    private suspend fun logEventIfEnabled(
+        item: DealFeedItem,
+        eventType: PreferenceEventType,
+        rank: Int?,
+        nowEpochMillis: Long
+    ) {
+        val repo = preferenceEventRepository ?: return
+        if (!uiState.value.preferenceLearningEnabled) return
+        val event = PreferenceEventFactory.create(
+            itemId = item.deal.id,
+            fingerprint = item.deal.fingerprint,
+            eventType = eventType,
+            entities = item.entities,
+            title = item.displayTitle,
+            rankAtEvent = rank,
+            baselineRankAtEvent = rank,
+            nowEpochMillis = nowEpochMillis
+        )
+        repo.record(event)
     }
 
     companion object {
@@ -334,7 +462,8 @@ class HomeViewModel(
             preferencesRepository: UserPreferencesRepository,
             ingestRawDealUseCase: IngestRawDealUseCase,
             productEnricher: ProductEnricher,
-            notifier: ScoutNotifier?
+            notifier: ScoutNotifier?,
+            preferenceEventRepository: PreferenceEventRepository? = null
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -349,7 +478,8 @@ class HomeViewModel(
                     preferencesRepository = preferencesRepository,
                     ingestRawDealUseCase = ingestRawDealUseCase,
                     productEnricher = productEnricher,
-                    notifier = notifier
+                    notifier = notifier,
+                    preferenceEventRepository = preferenceEventRepository
                 ) as T
             }
         }

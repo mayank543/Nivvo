@@ -83,6 +83,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.scout.R
 import com.example.scout.data.ingestion.NotificationAccessHelper
 import com.example.scout.domain.extraction.PlatformSale
+import com.example.scout.domain.learning.PreferenceEventType
 import com.example.scout.domain.taxonomy.DealGender
 import com.example.scout.domain.taxonomy.ProductDomain
 import com.example.scout.domain.model.DealEvaluation
@@ -133,6 +134,12 @@ fun HomeRoute(
         }
     }
 
+    LaunchedEffect(uiState.preferenceLearningEnabled, uiState.allItems.size) {
+        if (uiState.preferenceLearningEnabled) {
+            viewModel.recordStaleIgnoredIfEligible()
+        }
+    }
+
     HomeScreen(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
@@ -175,6 +182,8 @@ fun HomeRoute(
         onToggleFeedback = { item, status ->
             viewModel.toggleFeedback(item.deal.id, status, item.feedbackStatus)
         },
+        onDealOpened = viewModel::recordDealOpen,
+        onThumbVote = viewModel::recordThumbVote,
         onDeleteDeal = viewModel::deleteDeal,
         onArchiveDealIds = { ids ->
             viewModel.archiveDealIds(ids)
@@ -223,6 +232,8 @@ fun HomeScreen(
     onArchiveDealIds: (List<String>) -> Unit = {},
     onRestoreDealIds: (List<String>) -> Unit = {},
     onDeleteDealIds: (List<String>) -> Unit = {},
+    onDealOpened: (DealFeedItem) -> Unit = {},
+    onThumbVote: (DealFeedItem, Boolean) -> Unit = { _, _ -> },
     onRefresh: () -> Unit = {}
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
@@ -410,9 +421,14 @@ fun HomeScreen(
                         SwipeToArchiveDealCard(
                             item = feedItem,
                             nowEpochMillis = uiState.nowEpochMillis,
-                            onOpenUrl = onOpenUrl,
+                            showThumbFeedback = uiState.preferenceLearningEnabled,
+                            onOpenUrl = { url ->
+                                onDealOpened(feedItem)
+                                onOpenUrl(url)
+                            },
                             onEnrich = { onEnrichDeal(feedItem.deal) },
                             onToggleFeedback = { status -> onToggleFeedback(feedItem, status) },
+                            onThumbVote = { isUp -> onThumbVote(feedItem, isUp) },
                             onArchive = { onArchiveDealIds(listOf(feedItem.deal.id)) },
                             onDelete = { onDeleteDeal(feedItem.deal.id) }
                         )
@@ -467,9 +483,11 @@ fun HomeScreen(
 private fun SwipeToArchiveDealCard(
     item: DealFeedItem,
     nowEpochMillis: Long,
+    showThumbFeedback: Boolean,
     onOpenUrl: (String) -> Unit,
     onEnrich: () -> Unit,
     onToggleFeedback: (DealFeedbackStatus) -> Unit,
+    onThumbVote: (Boolean) -> Unit,
     onArchive: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -580,9 +598,11 @@ private fun SwipeToArchiveDealCard(
             CapturedDealCard(
                 item = item,
                 nowEpochMillis = nowEpochMillis,
+                showThumbFeedback = showThumbFeedback,
                 onOpenUrl = onOpenUrl,
                 onEnrich = onEnrich,
                 onToggleFeedback = onToggleFeedback,
+                onThumbVote = onThumbVote,
                 onArchive = onArchive,
                 onDelete = onDelete
             )
@@ -613,9 +633,11 @@ private fun SwipeToArchiveDealCard(
 private fun CapturedDealCard(
     item: DealFeedItem,
     nowEpochMillis: Long,
+    showThumbFeedback: Boolean,
     onOpenUrl: (String) -> Unit,
     onEnrich: () -> Unit,
     onToggleFeedback: (DealFeedbackStatus) -> Unit,
+    onThumbVote: (Boolean) -> Unit,
     onArchive: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -944,6 +966,40 @@ private fun CapturedDealCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (showThumbFeedback) {
+                        val liked = item.thumbVote == PreferenceEventType.THUMBS_UP
+                        val disliked = item.thumbVote == PreferenceEventType.THUMBS_DOWN
+                        IconButton(
+                            onClick = { onThumbVote(true) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_thumb_up),
+                                contentDescription = stringResource(R.string.feedback_thumbs_up),
+                                modifier = Modifier.size(17.dp),
+                                tint = if (liked) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                }
+                            )
+                        }
+                        IconButton(
+                            onClick = { onThumbVote(false) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_thumb_down),
+                                contentDescription = stringResource(R.string.feedback_thumbs_down),
+                                modifier = Modifier.size(17.dp),
+                                tint = if (disliked) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                }
+                            )
+                        }
+                    }
                     if (item.isEnriching) {
                         CircularProgressIndicator(
                             modifier = Modifier

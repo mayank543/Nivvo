@@ -4,6 +4,7 @@ import com.example.scout.domain.dedup.DealFingerprinter
 import com.example.scout.domain.extraction.DealEntities
 import com.example.scout.domain.extraction.DealTextParser
 import com.example.scout.domain.extraction.PlatformSale
+import com.example.scout.domain.learning.PreferenceEventType
 import com.example.scout.domain.model.DealEvaluation
 import com.example.scout.domain.model.DealFeedbackStatus
 import com.example.scout.domain.model.DealSource
@@ -29,6 +30,7 @@ data class DealFeedItem(
     val enrichment: ExtractedProduct?,
     val evaluation: DealEvaluation,
     val feedbackStatus: DealFeedbackStatus? = null,
+    val thumbVote: PreferenceEventType? = null,
     val isEnriching: Boolean,
     val entities: DealEntities? = null
 ) {
@@ -118,7 +120,8 @@ data class HomeUiState(
     val sortOption: DealSortOption = DealSortOption.CONFIDENCE,
     val addDealDraft: AddDealDraft? = null,
     val isRefreshing: Boolean = false,
-    val nowEpochMillis: Long = System.currentTimeMillis()
+    val nowEpochMillis: Long = System.currentTimeMillis(),
+    val preferenceLearningEnabled: Boolean = false
 ) {
     val archivedCount: Int
         get() = archivedSales.size + archivedItems.size

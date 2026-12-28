@@ -15,4 +15,5 @@ interface UserPreferencesRepository {
     suspend fun recordAlertSent(fingerprint: String)
     suspend fun archiveDealIds(dealIds: List<String>)
     suspend fun restoreDealIds(dealIds: List<String>)
+    suspend fun setPreferenceLearningEnabled(enabled: Boolean)
 }

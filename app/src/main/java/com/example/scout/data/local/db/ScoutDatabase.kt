@@ -14,9 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RawDealEntity::class,
         DealEnrichmentEntity::class,
         PriceObservationEntity::class,
-        DealFeedbackEntity::class
+        DealFeedbackEntity::class,
+        PreferenceEventEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(RoomConverters::class)
@@ -27,6 +28,7 @@ abstract class ScoutDatabase : RoomDatabase() {
     abstract fun dealEnrichmentDao(): DealEnrichmentDao
     abstract fun priceObservationDao(): PriceObservationDao
     abstract fun dealFeedbackDao(): DealFeedbackDao
+    abstract fun preferenceEventDao(): PreferenceEventDao
 
     companion object {
         const val DATABASE_NAME = "scout.db"
@@ -125,13 +127,47 @@ abstract class ScoutDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `preference_events` (
+                        `id` TEXT NOT NULL,
+                        `item_id` TEXT NOT NULL,
+                        `fingerprint` TEXT NOT NULL,
+                        `event_type` TEXT NOT NULL,
+                        `signal_strength` TEXT NOT NULL,
+                        `intent_scope` TEXT NOT NULL,
+                        `rank_at_event` INTEGER,
+                        `baseline_rank_at_event` INTEGER,
+                        `metadata_json` TEXT NOT NULL,
+                        `created_at_epoch_millis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE INDEX IF NOT EXISTS `index_preference_events_fingerprint`
+                    ON `preference_events` (`fingerprint`)
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE INDEX IF NOT EXISTS `index_preference_events_created_at_epoch_millis`
+                    ON `preference_events` (`created_at_epoch_millis`)
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun create(context: Context): ScoutDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 ScoutDatabase::class.java,
                 DATABASE_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

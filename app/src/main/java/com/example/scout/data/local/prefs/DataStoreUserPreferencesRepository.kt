@@ -38,6 +38,7 @@ class DataStoreUserPreferencesRepository(
         val HIDE_WOMENS_AND_KIDS = booleanPreferencesKey("hide_womens_and_kids")
         val HIDE_UNRELATED_CATEGORIES = booleanPreferencesKey("hide_unrelated_categories")
         val ARCHIVED_DEAL_IDS = stringPreferencesKey("archived_deal_ids")
+        val PREFERENCE_LEARNING_ENABLED = booleanPreferencesKey("preference_learning_enabled")
     }
 
     override fun observe(): Flow<UserPreferences> =
@@ -62,7 +63,8 @@ class DataStoreUserPreferencesRepository(
                 alertedFingerprints = fingerprints,
                 hideWomensAndKids = prefs[Keys.HIDE_WOMENS_AND_KIDS] ?: true,
                 hideUnrelatedCategories = prefs[Keys.HIDE_UNRELATED_CATEGORIES] ?: true,
-                archivedDealIds = archivedIds
+                archivedDealIds = archivedIds,
+                preferenceLearningEnabled = prefs[Keys.PREFERENCE_LEARNING_ENABLED] ?: false
             )
         }
 
@@ -139,6 +141,12 @@ class DataStoreUserPreferencesRepository(
                 ?: emptyList()
             val updated = current.filterNot { it in toRemove }
             prefs[Keys.ARCHIVED_DEAL_IDS] = StringListCodec.encode(updated)
+        }
+    }
+
+    override suspend fun setPreferenceLearningEnabled(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.PREFERENCE_LEARNING_ENABLED] = enabled
         }
     }
 }

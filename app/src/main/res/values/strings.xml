@@ -69,6 +69,8 @@
     <string name="feedback_saved">Saved</string>
     <string name="feedback_purchased">Bought</string>
     <string name="feedback_dismissed">Dismiss</string>
+    <string name="feedback_thumbs_up">Like this deal</string>
+    <string name="feedback_thumbs_down">Not my style</string>
 
     <string name="wishlist_title">Wishlist</string>
     <string name="wishlist_empty_title">Your wishlist is empty</string>
@@ -178,6 +180,13 @@
     <string name="settings_data_section">Privacy &amp; Data</string>
     <string name="settings_storage_title">Local-first storage</string>
     <string name="settings_storage_subtitle">Your wishlist and deal observations stay on this device and are excluded from cloud backups.</string>
+    <string name="settings_learning_section">Preference Learning</string>
+    <string name="settings_learning_toggle_title">Learn from my actions</string>
+    <string name="settings_learning_toggle_subtitle">Records saves, opens, thumbs up/down, and ignores locally. Off by default; Milestone 1 logs events without changing ranking yet.</string>
+    <string name="settings_learning_log_title">View recorded events (%1$d)</string>
+    <string name="settings_learning_log_subtitle">Inspect or delete anything Scout has logged.</string>
+    <string name="settings_learning_log_empty">No events logged yet. Turn on Learn from my actions and react to a deal on Home.</string>
+    <string name="settings_learning_clear_all">Clear all</string>
 
     <string name="channel_buy_now_name">Buy Now Deals</string>
     <string name="channel_buy_now_desc">High-priority alerts for strong wishlist matches.</string>

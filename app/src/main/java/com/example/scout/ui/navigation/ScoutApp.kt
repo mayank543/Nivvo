@@ -31,6 +31,7 @@ import com.example.scout.data.extraction.HttpProductPageFetcher
 import com.example.scout.data.ingestion.NotificationDiagnostics
 import com.example.scout.data.repository.InMemoryDealFeedbackRepository
 import com.example.scout.data.repository.InMemoryDealRepository
+import com.example.scout.data.repository.InMemoryPreferenceEventRepository
 import com.example.scout.data.repository.InMemoryPriceHistoryRepository
 import com.example.scout.data.repository.InMemoryWishlistRepository
 import com.example.scout.domain.extraction.ProductEnricher
@@ -39,6 +40,7 @@ import com.example.scout.domain.model.AlertThreshold
 import com.example.scout.domain.model.UserPreferences
 import com.example.scout.domain.repository.DealFeedbackRepository
 import com.example.scout.domain.repository.DealRepository
+import com.example.scout.domain.repository.PreferenceEventRepository
 import com.example.scout.domain.repository.PriceHistoryRepository
 import com.example.scout.domain.repository.UserPreferencesRepository
 import com.example.scout.domain.repository.WishlistRepository
@@ -62,6 +64,7 @@ fun ScoutApp(
     dealRepository: DealRepository = rememberDefaultDealRepository(),
     priceHistoryRepository: PriceHistoryRepository = rememberDefaultPriceHistoryRepository(),
     dealFeedbackRepository: DealFeedbackRepository = rememberDefaultFeedbackRepository(),
+    preferenceEventRepository: PreferenceEventRepository = rememberDefaultPreferenceEventRepository(),
     ingestRawDealUseCase: IngestRawDealUseCase = rememberDefaultIngestUseCase(dealRepository),
     productEnricher: ProductEnricher = rememberDefaultProductEnricher(),
     userPreferencesRepository: UserPreferencesRepository = rememberDefaultPreferencesRepository(),
@@ -125,7 +128,8 @@ fun ScoutApp(
                         preferencesRepository = userPreferencesRepository,
                         ingestRawDealUseCase = ingestRawDealUseCase,
                         productEnricher = productEnricher,
-                        notifier = notifier
+                        notifier = notifier,
+                        preferenceEventRepository = preferenceEventRepository
                     )
                 )
                 HomeRoute(
@@ -151,7 +155,10 @@ fun ScoutApp(
             }
             composable(ScoutDestination.SETTINGS.route) {
                 val viewModel: SettingsViewModel = viewModel(
-                    factory = SettingsViewModel.factory(userPreferencesRepository)
+                    factory = SettingsViewModel.factory(
+                        preferencesRepository = userPreferencesRepository,
+                        preferenceEventRepository = preferenceEventRepository
+                    )
                 )
                 SettingsRoute(
                     viewModel = viewModel,
@@ -187,6 +194,14 @@ private fun rememberDefaultFeedbackRepository(): DealFeedbackRepository {
     val app = LocalContext.current.applicationContext as? ScoutApplication
     return remember(app) {
         app?.appContainer?.dealFeedbackRepository ?: InMemoryDealFeedbackRepository()
+    }
+}
+
+@Composable
+private fun rememberDefaultPreferenceEventRepository(): PreferenceEventRepository {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app) {
+        app?.appContainer?.preferenceEventRepository ?: InMemoryPreferenceEventRepository()
     }
 }
 
@@ -265,6 +280,9 @@ private class PreviewUserPreferencesRepository : UserPreferencesRepository {
         state.update { current ->
             current.copy(archivedDealIds = current.archivedDealIds.filterNot { it in toRemove })
         }
+    }
+    override suspend fun setPreferenceLearningEnabled(enabled: Boolean) {
+        state.update { it.copy(preferenceLearningEnabled = enabled) }
     }
 }
 

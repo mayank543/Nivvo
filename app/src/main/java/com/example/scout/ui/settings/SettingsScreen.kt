@@ -13,14 +13,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -28,6 +34,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -49,6 +57,7 @@ import com.example.scout.data.ingestion.DiagnosticStatus
 import com.example.scout.data.ingestion.NotificationAccessHelper
 import com.example.scout.data.ingestion.NotificationDiagnostics
 import com.example.scout.data.ingestion.NotificationDiagnosticsState
+import com.example.scout.domain.learning.PreferenceEvent
 import com.example.scout.domain.model.AlertThreshold
 import com.example.scout.domain.model.MonitoredApp
 import com.example.scout.domain.model.UserPreferences
@@ -64,6 +73,7 @@ fun SettingsRoute(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val preferenceEvents by viewModel.preferenceEvents.collectAsStateWithLifecycle()
     val diagnosticsState by diagnostics.state.collectAsStateWithLifecycle()
     var listenerAccessGranted by remember {
         mutableStateOf(NotificationAccessHelper.isAccessGranted(context))
@@ -117,6 +127,10 @@ fun SettingsRoute(
         onToggleHideUnrelated = viewModel::setHideUnrelatedCategories,
         onToggleApp = viewModel::setPackageMonitored,
         onClearDiagnostics = diagnostics::clear,
+        preferenceEvents = preferenceEvents,
+        onTogglePreferenceLearning = viewModel::setPreferenceLearningEnabled,
+        onDeletePreferenceEvent = viewModel::deletePreferenceEvent,
+        onClearPreferenceEvents = viewModel::clearPreferenceEvents,
         modifier = modifier
     )
 }
@@ -138,8 +152,13 @@ fun SettingsScreen(
     onToggleHideUnrelated: (Boolean) -> Unit,
     onToggleApp: (packageName: String, monitored: Boolean) -> Unit,
     onClearDiagnostics: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    preferenceEvents: List<PreferenceEvent> = emptyList(),
+    onTogglePreferenceLearning: (Boolean) -> Unit = {},
+    onDeletePreferenceEvent: (String) -> Unit = {},
+    onClearPreferenceEvents: () -> Unit = {}
 ) {
+    var showEventLogSheet by remember { mutableStateOf(false) }
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -258,11 +277,146 @@ fun SettingsScreen(
                 )
             }
             item {
+                SectionHeader(text = stringResource(R.string.settings_learning_section))
+                ListItem(
+                    headlineContent = { Text(text = stringResource(R.string.settings_learning_toggle_title)) },
+                    supportingContent = { Text(text = stringResource(R.string.settings_learning_toggle_subtitle)) },
+                    trailingContent = {
+                        Switch(
+                            checked = preferences.preferenceLearningEnabled,
+                            onCheckedChange = onTogglePreferenceLearning
+                        )
+                    }
+                )
+                ListItem(
+                    headlineContent = {
+                        Text(text = stringResource(R.string.settings_learning_log_title, preferenceEvents.size))
+                    },
+                    supportingContent = { Text(text = stringResource(R.string.settings_learning_log_subtitle)) },
+                    trailingContent = {
+                        TextButton(onClick = { showEventLogSheet = true }) {
+                            Text(text = stringResource(R.string.home_show_details))
+                        }
+                    }
+                )
+            }
+            item {
                 SectionHeader(text = stringResource(R.string.settings_data_section))
                 ListItem(
                     headlineContent = { Text(text = stringResource(R.string.settings_storage_title)) },
                     supportingContent = { Text(text = stringResource(R.string.settings_storage_subtitle)) }
                 )
+            }
+        }
+    }
+
+    if (showEventLogSheet) {
+        PreferenceEventLogSheet(
+            events = preferenceEvents,
+            onDeleteEvent = onDeletePreferenceEvent,
+            onClearAll = onClearPreferenceEvents,
+            onDismiss = { showEventLogSheet = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PreferenceEventLogSheet(
+    events: List<PreferenceEvent>,
+    onDeleteEvent: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_learning_log_title, events.size),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                if (events.isNotEmpty()) {
+                    TextButton(onClick = onClearAll) {
+                        Text(stringResource(R.string.settings_learning_clear_all))
+                    }
+                }
+            }
+            if (events.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.settings_learning_log_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 12.dp)
+                )
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(items = events, key = { it.id }) { event ->
+                        val time = remember(event.createdAtEpochMillis) {
+                            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                                .format(Date(event.createdAtEpochMillis))
+                        }
+                        val rankText = event.rankAtEvent?.let { " · #$it" }.orEmpty()
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "${event.eventType.name} (${event.signalStrength.name.lowercase()} · ${event.intentScope.name.lowercase()})$rankText",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "$time · ${event.metadataJson}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteEvent(event.id) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_delete_outline),
+                                        contentDescription = stringResource(R.string.action_delete),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

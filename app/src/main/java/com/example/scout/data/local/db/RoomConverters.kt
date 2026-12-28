@@ -1,6 +1,9 @@
 package com.example.scout.data.local.db
 
 import androidx.room.TypeConverter
+import com.example.scout.domain.learning.IntentScope
+import com.example.scout.domain.learning.PreferenceEventType
+import com.example.scout.domain.learning.SignalStrength
 import com.example.scout.domain.model.DealFeedbackStatus
 import com.example.scout.domain.model.DealSource
 import com.example.scout.domain.model.ExtractionConfidence
@@ -49,4 +52,25 @@ class RoomConverters {
     @TypeConverter
     fun decodeFeedbackStatus(name: String): DealFeedbackStatus =
         DealFeedbackStatus.entries.firstOrNull { it.name == name } ?: DealFeedbackStatus.SAVED
+
+    @TypeConverter
+    fun encodePreferenceEventType(type: PreferenceEventType): String = type.name
+
+    @TypeConverter
+    fun decodePreferenceEventType(name: String): PreferenceEventType =
+        PreferenceEventType.entries.firstOrNull { it.name == name } ?: PreferenceEventType.OPEN
+
+    @TypeConverter
+    fun encodeSignalStrength(strength: SignalStrength): String = strength.name
+
+    @TypeConverter
+    fun decodeSignalStrength(name: String): SignalStrength =
+        SignalStrength.entries.firstOrNull { it.name == name } ?: SignalStrength.WEAK
+
+    @TypeConverter
+    fun encodeIntentScope(scope: IntentScope): String = scope.name
+
+    @TypeConverter
+    fun decodeIntentScope(name: String): IntentScope =
+        IntentScope.entries.firstOrNull { it.name == name } ?: IntentScope.TASTE
 }

@@ -8,12 +8,14 @@ import com.example.scout.data.local.db.ScoutDatabase
 import com.example.scout.data.local.prefs.DataStoreUserPreferencesRepository
 import com.example.scout.data.repository.RoomDealFeedbackRepository
 import com.example.scout.data.repository.RoomDealRepository
+import com.example.scout.data.repository.RoomPreferenceEventRepository
 import com.example.scout.data.repository.RoomPriceHistoryRepository
 import com.example.scout.data.repository.RoomWishlistRepository
 import com.example.scout.domain.extraction.ProductEnricher
 import com.example.scout.domain.ingestion.IngestRawDealUseCase
 import com.example.scout.domain.repository.DealFeedbackRepository
 import com.example.scout.domain.repository.DealRepository
+import com.example.scout.domain.repository.PreferenceEventRepository
 import com.example.scout.domain.repository.PriceHistoryRepository
 import com.example.scout.domain.repository.UserPreferencesRepository
 import com.example.scout.domain.repository.WishlistRepository
@@ -34,6 +36,8 @@ class AppContainer(context: Context) {
         RoomPriceHistoryRepository(database.priceObservationDao())
     val dealFeedbackRepository: DealFeedbackRepository =
         RoomDealFeedbackRepository(database.dealFeedbackDao())
+    val preferenceEventRepository: PreferenceEventRepository =
+        RoomPreferenceEventRepository(database.preferenceEventDao())
     val ingestRawDealUseCase: IngestRawDealUseCase = IngestRawDealUseCase(dealRepository)
     val productEnricher: ProductEnricher = ProductEnricher(HttpProductPageFetcher())
     val userPreferencesRepository: UserPreferencesRepository =

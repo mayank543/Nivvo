@@ -35,5 +35,6 @@ data class UserPreferences(
     val alertedFingerprints: List<String> = emptyList(),
     val hideWomensAndKids: Boolean = true,
     val hideUnrelatedCategories: Boolean = true,
-    val archivedDealIds: List<String> = emptyList()
+    val archivedDealIds: List<String> = emptyList(),
+    val preferenceLearningEnabled: Boolean = false
 )
