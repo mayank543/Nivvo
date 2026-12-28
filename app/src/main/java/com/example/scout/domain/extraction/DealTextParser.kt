@@ -5,6 +5,7 @@ import com.example.scout.domain.model.ExtractedProduct
 import com.example.scout.domain.model.ExtractionConfidence
 import com.example.scout.domain.model.ExtractionSource
 import com.example.scout.domain.model.RawDealInput
+import com.example.scout.domain.taxonomy.ProductTaxonomy
 import kotlin.math.roundToInt
 
 /**
@@ -61,21 +62,6 @@ object DealTextParser {
     private val MESSAGE_COUNT_SUFFIX_REGEX = Regex("""\s*\(\d+\s+(?:new\s+)?messages?\)\s*$""", RegexOption.IGNORE_CASE)
     private val LEADING_SYMBOLS_REGEX = Regex("""^[^\p{L}\p{N}]+""")
 
-    private val KNOWN_BRANDS = listOf(
-        "U.S. Polo Assn.", "Under Armour", "New Balance", "Allen Solly", "Peter England",
-        "Tommy Hilfiger", "Louis Philippe", "Van Heusen", "Marks & Spencer", "Jack & Jones",
-        "Rare Rabbit", "The Bear House", "Snitch", "Beyoung", "The Souled Store",
-        "Nike", "Adidas", "Puma", "Reebok", "Decathlon", "Kalenji", "Quechua", "Domyos",
-        "Asics", "Skechers", "HRX", "Roadster", "Levi's", "Levis", "Wrogn", "Mast & Harbour",
-        "Zara", "H&M", "Uniqlo", "Arrow", "Mufti", "Flying Machine", "Pepe Jeans",
-        "Raymond", "Woodland", "Clarks", "Birkenstock", "Crocs", "Campus", "Red Tape",
-        "CeraVe", "Cetaphil", "Minimalist", "The Derma Co", "Derma Co", "Neutrogena",
-        "La Roche-Posay", "Bioderma", "Re'equil", "Reequil", "Dot & Key", "Plum",
-        "Garnier", "Nivea", "Pond's", "Ponds", "Vaseline", "Himalaya", "Mamaearth",
-        "Beardo", "Ustraa", "Bombay Shaving Company", "Gillette", "Philips", "Braun",
-        "Milton", "Cello", "Borosil", "Sony", "JBL", "boAt", "Noise", "Samsung", "Apple", "OnePlus"
-    )
-
     private val KNOWN_RETAILER_NAMES = setOf(
         "myntra", "flipkart", "amazon", "amazon india", "decathlon", "decathlon india", "ajio", "telegram"
     )
@@ -101,9 +87,11 @@ object DealTextParser {
 
         val computedDiscount = explicitDiscount ?: computeDiscountPercent(sellingPrice, validMrp)
         val retailer = RetailerCatalog.retailerForUrl(deal.normalizedUrl ?: deal.extractedUrl)
-            ?: detectRetailerFromText(combined)
-        val brand = detectBrand(combined)
-        val category = detectCategory(combined)
+            ?: RetailerCatalog.retailerFromText(combined)
+        val brand = DealEntityExtractor.extractBrand(combined)
+        val taxonomyNode = ProductTaxonomy.classify(combined)
+        val category = ProductTaxonomy.shortCategoryLabel(taxonomyNode)
+            ?: detectFallbackCategory(combined)
         val cleanedTitle = cleanProductTitle(
             rawTitle = deal.rawTitle,
             rawText = deal.rawText,
@@ -195,45 +183,12 @@ object DealTextParser {
         return cleaned.replace(Regex("""\s+"""), " ").trim(',', ' ', '.', '!', '|', '-', ':')
     }
 
-    private fun detectBrand(text: String): String? =
-        KNOWN_BRANDS.firstOrNull { brand ->
-            val pattern = Regex("""(?<![\p{L}\p{N}])${Regex.escape(brand)}(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
-            pattern.containsMatchIn(text)
-        }?.let { if (it.equals("Levis", ignoreCase = true)) "Levi's" else it }
-
-    private fun detectRetailerFromText(text: String): String? {
+    private fun detectFallbackCategory(text: String): String? {
         val lower = text.lowercase()
-        return when {
-            lower.contains("myntra") -> "Myntra"
-            lower.contains("flipkart") -> "Flipkart"
-            lower.contains("amazon") -> "Amazon India"
-            lower.contains("decathlon") -> "Decathlon India"
-            lower.contains("ajio") -> "Ajio"
-            else -> null
-        }
-    }
-
-    private fun detectCategory(text: String): String? {
-        val lower = text.lowercase()
-        return when {
-            listOf(
-                "face wash", "facewash", "cleanser", "moisturizer", "moisturiser",
-                "sunscreen", "spf", "serum", "toner", "exfoliator", "niacinamide",
-                "salicylic", "retinol", "hyaluronic", "glycolic", "benzoyl", "azelaic",
-                "adapalene", "skincare", "skin care", "lip balm", "eye cream",
-                "face cream", "night cream", "day cream", "barrier cream", "repair cream",
-                "acne", "pimple", "dandruff", "ketoconazole", "minoxidil",
-                "shampoo", "conditioner", "hair oil", "hair serum", "hair wax", "hair clay",
-                "pomade", "body wash", "shower gel", "bath soap", "beard", "trimmer",
-                "razor", "shaving", "shave", "aftershave", "deodorant", "deo", "perfume",
-                "cologne", "edp", "edt", "fragrance", "roll on", "roll-on", "body lotion"
-            ).any { containsWord(lower, it) } -> "Grooming"
-            listOf("t-shirt", "tshirt", "tee", "polo", "shirt", "oxford", "flannel", "kurta").any { containsWord(lower, it) } -> "Topwear"
-            listOf("sweatpant", "jogger", "trackpant", "track pant", "trouser", "pant", "pants", "chino", "jeans", "denim", "cargo", "short", "shorts", "lower").any { containsWord(lower, it) } -> "Bottomwear"
-            listOf("jacket", "hoodie", "sweatshirt", "blazer", "coat", "sweater", "cardigan", "windcheater", "pullover", "overshirt").any { containsWord(lower, it) } -> "Outerwear"
-            listOf("shoe", "shoes", "sneaker", "loafer", "boot", "sandal", "slider", "slipper", "derby", "brogue").any { containsWord(lower, it) } -> "Footwear"
-            listOf("bottle", "flask", "sipper", "backpack", "bag", "watch", "wallet", "belt", "sunglass", "sunglasses", "cap", "tie").any { containsWord(lower, it) } -> "Accessories"
-            else -> null
+        return if (listOf("bottle", "flask", "sipper").any { containsWord(lower, it) }) {
+            "Accessories"
+        } else {
+            null
         }
     }
 

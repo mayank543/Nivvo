@@ -1,10 +1,12 @@
 package com.example.scout.ui.home
 
 import com.example.scout.domain.dedup.DealFingerprinter
+import com.example.scout.domain.extraction.DealEntities
 import com.example.scout.domain.extraction.DealTextParser
 import com.example.scout.domain.extraction.PlatformSale
 import com.example.scout.domain.model.DealEvaluation
 import com.example.scout.domain.model.DealFeedbackStatus
+import com.example.scout.domain.model.DealSource
 import com.example.scout.domain.model.ExtractedProduct
 import com.example.scout.domain.model.ExtractionConfidence
 import com.example.scout.domain.model.RawDealInput
@@ -12,7 +14,7 @@ import java.net.URI
 
 enum class DealFeedFilter {
     RELEVANT,
-    ALL
+    OTHER
 }
 
 enum class DealSortOption {
@@ -27,7 +29,8 @@ data class DealFeedItem(
     val enrichment: ExtractedProduct?,
     val evaluation: DealEvaluation,
     val feedbackStatus: DealFeedbackStatus? = null,
-    val isEnriching: Boolean
+    val isEnriching: Boolean,
+    val entities: DealEntities? = null
 ) {
     /**
      * Resolves a clear, hype-free, URL-free product title so users instantly know what the item is.
@@ -41,7 +44,7 @@ data class DealFeedItem(
             val cleaned = DealTextParser.cleanProductTitle(
                 rawTitle = deal.rawTitle,
                 rawText = deal.rawText,
-                preferBody = deal.source == com.example.scout.domain.model.DealSource.NOTIFICATION
+                preferBody = deal.source == DealSource.NOTIFICATION
             )
             if (cleaned != null) return cleaned
 
@@ -66,6 +69,31 @@ data class DealFeedItem(
             ExtractionConfidence.LOW -> 2
             null -> 3
         }
+
+    /**
+     * Gradually lowers the ranking of uninteracted deals as they age so ignored deals sink
+     * naturally below fresh opportunities. Saved items stay protected.
+     */
+    fun freshnessPenalty(nowEpochMillis: Long): Int {
+        if (feedbackStatus == DealFeedbackStatus.SAVED) return 0
+        val ageHours = ((nowEpochMillis - deal.receivedAtEpochMillis).coerceAtLeast(0L)) / 3_600_000L
+        return when {
+            ageHours < 4L -> 0
+            ageHours < 12L -> 8
+            ageHours < 24L -> 18
+            ageHours < 48L -> 32
+            else -> 45
+        }
+    }
+
+    fun effectiveRankScore(nowEpochMillis: Long): Int {
+        val feedbackAdjustment = when (feedbackStatus) {
+            DealFeedbackStatus.DISMISSED -> -40
+            DealFeedbackStatus.PURCHASED -> -30
+            else -> 0
+        }
+        return evaluation.score + feedbackAdjustment - freshnessPenalty(nowEpochMillis)
+    }
 
     private fun isSafeHttpUrl(value: String): Boolean = runCatching {
         val uri = URI(value)
@@ -94,8 +122,12 @@ data class HomeUiState(
 ) {
     val archivedCount: Int
         get() = archivedSales.size + archivedItems.size
+
     val relevantCount: Int
         get() = allItems.count { it.evaluation.verdict.isRelevant }
+
+    val otherCount: Int
+        get() = allItems.count { !it.evaluation.verdict.isRelevant }
 
     val bestBuyNow: DealFeedItem?
         get() = allItems
@@ -104,28 +136,32 @@ data class HomeUiState(
                     it.feedbackStatus != DealFeedbackStatus.DISMISSED &&
                     it.feedbackStatus != DealFeedbackStatus.PURCHASED
             }
-            .minWithOrNull(
-                compareBy<DealFeedItem> { it.evaluation.verdict.sortOrder }
-                    .thenByDescending { it.evaluation.score }
-                    .thenBy { it.confidenceRank }
-                    .thenByDescending { it.deal.receivedAtEpochMillis }
+            .maxWithOrNull(
+                compareBy<DealFeedItem> { it.effectiveRankScore(nowEpochMillis) }
+                    .thenBy { -it.evaluation.verdict.sortOrder }
+                    .thenBy { -it.confidenceRank }
+                    .thenBy { it.deal.receivedAtEpochMillis }
             )
 
     val visibleItems: List<DealFeedItem>
         get() {
             val filtered = when (filter) {
-                DealFeedFilter.ALL -> allItems
                 DealFeedFilter.RELEVANT -> allItems.filter { it.evaluation.verdict.isRelevant }
+                DealFeedFilter.OTHER -> allItems.filter { !it.evaluation.verdict.isRelevant }
             }
-            return sortItems(filtered, sortOption)
+            return sortItems(filtered, sortOption, nowEpochMillis)
         }
 
     companion object {
-        fun sortItems(items: List<DealFeedItem>, sortOption: DealSortOption): List<DealFeedItem> =
+        fun sortItems(
+            items: List<DealFeedItem>,
+            sortOption: DealSortOption,
+            nowEpochMillis: Long = System.currentTimeMillis()
+        ): List<DealFeedItem> =
             when (sortOption) {
                 DealSortOption.CONFIDENCE -> items.sortedWith(
-                    compareBy<DealFeedItem> { it.evaluation.verdict.sortOrder }
-                        .thenByDescending { it.evaluation.score }
+                    compareByDescending<DealFeedItem> { it.effectiveRankScore(nowEpochMillis) }
+                        .thenBy { it.evaluation.verdict.sortOrder }
                         .thenBy { it.confidenceRank }
                         .thenByDescending { it.deal.receivedAtEpochMillis }
                 )

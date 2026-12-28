@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.scout.data.alerts.ScoutNotifier
 import com.example.scout.domain.alerts.AlertDecision
 import com.example.scout.domain.alerts.AlertPolicy
+import com.example.scout.domain.extraction.DealEntityExtractor
 import com.example.scout.domain.extraction.PlatformSale
 import com.example.scout.domain.extraction.PlatformSaleDetector
 import com.example.scout.domain.extraction.ProductEnricher
@@ -101,6 +102,7 @@ class HomeViewModel(
         for (deal in deals) {
             val enrichment = enrichments[deal.id]
             val evaluation = DealMatcher.evaluate(deal, enrichment, wishlist)
+            val entities = DealEntityExtractor.extract(deal, enrichment)
 
             if (deal.id in archivedSet) {
                 val archivedSale = if (!evaluation.verdict.isRelevant) {
@@ -117,7 +119,8 @@ class HomeViewModel(
                             enrichment = enrichment,
                             evaluation = evaluation,
                             feedbackStatus = feedbackMap[deal.id]?.status,
-                            isEnriching = deal.id in controls.loadingIds
+                            isEnriching = deal.id in controls.loadingIds,
+                            entities = entities
                         )
                     )
                 }
@@ -163,7 +166,8 @@ class HomeViewModel(
                     enrichment = enrichment,
                     evaluation = evaluation,
                     feedbackStatus = feedbackMap[deal.id]?.status,
-                    isEnriching = deal.id in controls.loadingIds
+                    isEnriching = deal.id in controls.loadingIds,
+                    entities = entities
                 )
             )
         }

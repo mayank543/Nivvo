@@ -28,10 +28,36 @@ class HomeUiStateSortingTest {
 
         val all = listOf(noPriceNew, mediumCheapMid, highExpensiveOld)
 
-        assertEquals(listOf("a", "b", "c"), HomeUiState.sortItems(all, DealSortOption.CONFIDENCE).map { it.deal.id })
+        assertEquals(listOf("a", "b", "c"), HomeUiState.sortItems(all, DealSortOption.CONFIDENCE, nowEpochMillis = 300L).map { it.deal.id })
         assertEquals(listOf("b", "a", "c"), HomeUiState.sortItems(all, DealSortOption.PRICE_LOW_TO_HIGH).map { it.deal.id })
         assertEquals(listOf("b", "a", "c"), HomeUiState.sortItems(all, DealSortOption.DISCOUNT_HIGH_TO_LOW).map { it.deal.id })
         assertEquals(listOf("c", "b", "a"), HomeUiState.sortItems(all, DealSortOption.NEWEST).map { it.deal.id })
+    }
+
+    @Test
+    fun relevantAndOtherTabsAreDisjoint() {
+        val relevant = item("rel", verdict = OpportunityVerdict.BUY_NOW, score = 90)
+        val other = item("oth", verdict = OpportunityVerdict.NOT_RELEVANT, score = 0)
+        val stateRelevant = HomeUiState(allItems = listOf(relevant, other), filter = DealFeedFilter.RELEVANT)
+        val stateOther = stateRelevant.copy(filter = DealFeedFilter.OTHER)
+
+        assertEquals(1, stateRelevant.relevantCount)
+        assertEquals(1, stateRelevant.otherCount)
+        assertEquals(listOf("rel"), stateRelevant.visibleItems.map { it.deal.id })
+        assertEquals(listOf("oth"), stateOther.visibleItems.map { it.deal.id })
+    }
+
+    @Test
+    fun staleIgnoredDealSinksBelowFreshDeal() {
+        val now = 1_766_900_000_000L
+        val staleHrx = item("hrx-old", verdict = OpportunityVerdict.BUY_NOW, score = 90, time = now - 28L * 3_600_000L)
+        val freshPick = item("fresh", verdict = OpportunityVerdict.WORTH_CONSIDERING, score = 75, time = now - 1L * 3_600_000L)
+
+        val sorted = HomeUiState.sortItems(listOf(staleHrx, freshPick), DealSortOption.CONFIDENCE, nowEpochMillis = now)
+        assertEquals(listOf("fresh", "hrx-old"), sorted.map { it.deal.id })
+
+        val state = HomeUiState(allItems = listOf(staleHrx, freshPick), nowEpochMillis = now)
+        assertEquals("fresh", state.bestBuyNow?.deal?.id)
     }
 
     @Test

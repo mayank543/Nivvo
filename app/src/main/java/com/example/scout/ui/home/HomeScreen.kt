@@ -44,11 +44,14 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +74,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.scout.R
 import com.example.scout.data.ingestion.NotificationAccessHelper
 import com.example.scout.domain.extraction.PlatformSale
+import com.example.scout.domain.taxonomy.DealGender
+import com.example.scout.domain.taxonomy.ProductDomain
 import com.example.scout.domain.model.DealEvaluation
 import com.example.scout.domain.model.DealFeedbackStatus
 import com.example.scout.domain.model.DealIngestionOutcome
@@ -220,19 +225,21 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text(text = stringResource(R.string.home_title)) },
                 actions = {
-                    if (uiState.archivedCount > 0) {
-                        TextButton(onClick = { showArchivedSheet = true }) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_archive),
-                                contentDescription = stringResource(R.string.home_archived_sheet_title),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.home_archived_button, uiState.archivedCount),
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
+                    TextButton(onClick = { showArchivedSheet = true }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_archive),
+                            contentDescription = stringResource(R.string.home_archived_sheet_title),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (uiState.archivedCount > 0) {
+                                stringResource(R.string.home_archived_button, uiState.archivedCount)
+                            } else {
+                                stringResource(R.string.home_archived_sheet_title)
+                            },
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
                 }
             )
@@ -298,9 +305,9 @@ fun HomeScreen(
                             label = { Text(stringResource(R.string.home_filter_relevant, uiState.relevantCount)) }
                         )
                         FilterChip(
-                            selected = uiState.filter == DealFeedFilter.ALL,
-                            onClick = { onFilterSelected(DealFeedFilter.ALL) },
-                            label = { Text(stringResource(R.string.home_filter_all, uiState.allItems.size)) }
+                            selected = uiState.filter == DealFeedFilter.OTHER,
+                            onClick = { onFilterSelected(DealFeedFilter.OTHER) },
+                            label = { Text(stringResource(R.string.home_filter_all, uiState.otherCount)) }
                         )
                         Box {
                             FilterChip(
@@ -350,7 +357,7 @@ fun HomeScreen(
                         )
                     }
                 }
-                if (visible.size > 1) {
+                if (uiState.filter == DealFeedFilter.RELEVANT && visible.size > 1) {
                     uiState.bestBuyNow?.let { topPick ->
                         item(key = "best_match_banner") {
                             BestMatchBanner(
@@ -369,13 +376,19 @@ fun HomeScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
-                                text = stringResource(R.string.home_no_relevant_matches),
+                                text = stringResource(
+                                    if (uiState.filter == DealFeedFilter.RELEVANT) {
+                                        R.string.home_no_relevant_matches
+                                    } else {
+                                        R.string.home_no_other_matches
+                                    }
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            if (uiState.allItems.isNotEmpty()) {
-                                OutlinedButton(onClick = { onFilterSelected(DealFeedFilter.ALL) }) {
-                                    Text(stringResource(R.string.home_show_all_button, uiState.allItems.size))
+                            if (uiState.filter == DealFeedFilter.RELEVANT && uiState.otherCount > 0) {
+                                OutlinedButton(onClick = { onFilterSelected(DealFeedFilter.OTHER) }) {
+                                    Text(stringResource(R.string.home_show_all_button, uiState.otherCount))
                                 }
                             }
                         }
@@ -385,7 +398,7 @@ fun HomeScreen(
                         items = visible,
                         key = { it.deal.id }
                     ) { feedItem ->
-                        CapturedDealCard(
+                        SwipeToArchiveDealCard(
                             item = feedItem,
                             nowEpochMillis = uiState.nowEpochMillis,
                             onOpenUrl = onOpenUrl,
@@ -431,6 +444,75 @@ fun HomeScreen(
             onDraftChange = onAddDealDraftChange,
             onSave = onAddDealSave,
             onDismiss = onAddDealDismiss
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeToArchiveDealCard(
+    item: DealFeedItem,
+    nowEpochMillis: Long,
+    onOpenUrl: (String) -> Unit,
+    onEnrich: () -> Unit,
+    onToggleFeedback: (DealFeedbackStatus) -> Unit,
+    onArchive: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val dismissState = rememberSwipeToDismissBoxState()
+    LaunchedEffect(dismissState.currentValue) {
+        if (dismissState.currentValue != SwipeToDismissBoxValue.Settled) {
+            onArchive()
+            dismissState.snapTo(SwipeToDismissBoxValue.Settled)
+        }
+    }
+
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = true,
+        enableDismissFromEndToStart = true,
+        backgroundContent = {
+            val alignment = when (dismissState.dismissDirection) {
+                SwipeToDismissBoxValue.StartToEnd -> Alignment.CenterStart
+                else -> Alignment.CenterEnd
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(18.dp)
+                    )
+                    .padding(horizontal = 20.dp),
+                contentAlignment = alignment
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_archive),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Text(
+                        text = stringResource(R.string.home_archive_action),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+        }
+    ) {
+        CapturedDealCard(
+            item = item,
+            nowEpochMillis = nowEpochMillis,
+            onOpenUrl = onOpenUrl,
+            onEnrich = onEnrich,
+            onToggleFeedback = onToggleFeedback,
+            onArchive = onArchive,
+            onDelete = onDelete
         )
     }
 }
@@ -635,16 +717,37 @@ private fun CapturedDealCard(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
-                            if (enrichment != null) {
+                            if (enrichment != null || item.entities?.hasDisplayableMeta == true) {
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    InfoChip("${enrichment.confidence.label()} confidence")
-                                    if (evaluation.verdict.isRelevant && evaluation.score > 0) {
-                                        InfoChip("Score ${evaluation.score}")
+                                    if (enrichment != null) {
+                                        InfoChip("${enrichment.confidence.label()} confidence")
                                     }
-                                    InfoChip(enrichment.provenance)
+                                    if (evaluation.verdict.isRelevant && evaluation.score > 0) {
+                                        val penalty = item.freshnessPenalty(nowEpochMillis)
+                                        val scoreLabel = if (penalty > 0) {
+                                            "Score ${evaluation.score} (−$penalty age)"
+                                        } else {
+                                            "Score ${evaluation.score}"
+                                        }
+                                        InfoChip(scoreLabel)
+                                    }
+                                    item.entities?.let { ent ->
+                                        if (ent.taxonomy.domain != ProductDomain.UNKNOWN) {
+                                            InfoChip(ent.taxonomy.path)
+                                        }
+                                        if (ent.gender != DealGender.UNKNOWN) {
+                                            InfoChip(ent.gender.label)
+                                        }
+                                        ent.saleType?.let { InfoChip(it) }
+                                        ent.materials.forEach { InfoChip(it) }
+                                        ent.attributes.take(2).forEach { InfoChip(it) }
+                                    }
+                                    if (enrichment != null) {
+                                        InfoChip(enrichment.provenance)
+                                    }
                                 }
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
