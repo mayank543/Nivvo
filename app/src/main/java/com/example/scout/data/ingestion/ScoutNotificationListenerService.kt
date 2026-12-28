@@ -122,13 +122,26 @@ class ScoutNotificationListenerService : NotificationListenerService() {
             )
             val previewParsed = DealTextParser.parse(previewDeal, now)
             val previewEval = DealMatcher.evaluate(previewDeal, previewParsed, wishlist)
+            val matchedItem = previewEval.matchedWishlistItemId?.let { id ->
+                wishlist.firstOrNull { it.id == id }
+            }
+            if (NoiseFilterPolicy.isExcludedByWomensOrKids(previewDeal, previewParsed, latestPrefs, matchedItem)) {
+                diagnostics.record(packageName, DiagnosticStatus.IGNORED, "Filtered: women/kids")
+                return@launch
+            }
             val liveSale = if (!previewEval.verdict.isRelevant) {
                 PlatformSaleDetector.detect(previewDeal, previewParsed)
             } else {
                 null
             }
             if (liveSale == null) {
-                val noiseReason = NoiseFilterPolicy.exclusionReason(previewDeal, previewParsed, previewEval, latestPrefs)
+                val noiseReason = NoiseFilterPolicy.exclusionReason(
+                    deal = previewDeal,
+                    enrichment = previewParsed,
+                    evaluation = previewEval,
+                    preferences = latestPrefs,
+                    matchedWishlistItem = matchedItem
+                )
                 if (noiseReason != null) {
                     diagnostics.record(packageName, DiagnosticStatus.IGNORED, noiseReason)
                     return@launch

@@ -22,6 +22,36 @@ class NoiseFilterPolicyTest {
         assertNotNull(check("Designer Saree deal ₹799"))
         assertNotNull(check("Baby diapers jumbo pack ₹499"))
         assertNotNull(check("Maybelline Lipstick 40% off"))
+        assertNotNull(check("Clovia woman clothing ₹499"))
+        assertNotNull(check("Clovia Cotton Nightwear ₹599"))
+        assertNotNull(check("Zivame Sports Bra ₹699"))
+        assertNotNull(check("Biba Anarkali ₹1,299"))
+    }
+
+    @Test
+    fun womensDealIsStillBlockedWhenMatchingAMensOrUnisexWishlistItem() {
+        val mensTshirtWish = com.example.scout.domain.model.WishlistItem(
+            id = "w-tee",
+            title = "Black T-shirt",
+            category = "Topwear",
+            createdAtEpochMillis = 1L,
+            updatedAtEpochMillis = 1L
+        )
+        val eval = DealEvaluation(
+            dealId = "d1",
+            verdict = OpportunityVerdict.WORTH_CONSIDERING,
+            matchedWishlistItemId = "w-tee",
+            matchedWishlistTitle = "Black T-shirt"
+        )
+        assertNotNull(
+            NoiseFilterPolicy.exclusionReason(
+                deal = deal("Clovia Women's Black T-shirt ₹399"),
+                enrichment = null,
+                evaluation = eval,
+                preferences = defaultPrefs,
+                matchedWishlistItem = mensTshirtWish
+            )
+        )
     }
 
     @Test
@@ -69,6 +99,32 @@ class NoiseFilterPolicyTest {
                 enrichment = null,
                 evaluation = relevantTvEval,
                 preferences = defaultPrefs
+            )
+        )
+    }
+
+    @Test
+    fun womensDealAllowedOnlyWhenWishlistExplicitlyRequestsIt() {
+        val giftWish = com.example.scout.domain.model.WishlistItem(
+            id = "w-gift",
+            title = "Women's Kurti for Mom",
+            category = "Gift",
+            createdAtEpochMillis = 1L,
+            updatedAtEpochMillis = 1L
+        )
+        val eval = DealEvaluation(
+            dealId = "d1",
+            verdict = OpportunityVerdict.WORTH_CONSIDERING,
+            matchedWishlistItemId = "w-gift",
+            matchedWishlistTitle = "Women's Kurti for Mom"
+        )
+        assertNull(
+            NoiseFilterPolicy.exclusionReason(
+                deal = deal("Biba Women's Floral Kurti ₹899"),
+                enrichment = null,
+                evaluation = eval,
+                preferences = defaultPrefs,
+                matchedWishlistItem = giftWish
             )
         )
     }

@@ -4,6 +4,7 @@ import com.example.scout.domain.model.DealEvaluation
 import com.example.scout.domain.model.ExtractedProduct
 import com.example.scout.domain.model.RawDealInput
 import com.example.scout.domain.model.UserPreferences
+import com.example.scout.domain.model.WishlistItem
 
 /**
  * Pure Kotlin personal-relevance guard using an allowlist approach:
@@ -11,12 +12,14 @@ import com.example.scout.domain.model.UserPreferences
  * and men's grooming / dermatologist skincare products — hiding food, appliances, electronics,
  * and unrelated promos without needing an endless blocklist.
  *
- * Active wishlist matches ALWAYS bypass this filter so explicit user preferences win.
+ * Active wishlist matches bypass the category allowlist (so explicit non-fashion wishes work),
+ * while women's/kids' filtering is only bypassed if the matched wishlist item itself asks for
+ * women's/kids' products.
  */
 object NoiseFilterPolicy {
 
     private val WOMENS_AND_KIDS_REGEX = Regex(
-        pattern = """\b(women|women's|womens|woman|ladies|girls?|female|maternity|saree|sari|kurti|kurta\s+set\s+for\s+women|lehenga|salwar|dupatta|palazzo|blouse|bra|lingerie|bikini|skirt|heels|lipstick|mascara|eyeliner|kajal|foundation|concealer|blush|bangles|earrings|necklace|handbag|kids|kid's|boys?|baby|infant|toddler|newborn|diapers?|pampers|stroller|pram)\b""",
+        pattern = """\b(women|women's|womens|woman|woman's|womans|womenswear|ladies|girls?|female|maternity|bridal|saree|sari|kurti|anarkali|kurta\s+set\s+for\s+women|lehenga|salwar|dupatta|palazzo|blouse|bra|sports\s+bra|lingerie|bikini|panty|panties|camisole|shapewear|nighty|nightwear|leggings?|jeggings?|crop\s+top|skirt|tunic|stole|heels|lipstick|mascara|eyeliner|kajal|foundation|concealer|blush|bangles|earrings|necklace|handbag|clovia|zivame|enamor|amante|soie|biba|libas|aurelia|anouk|sangria|urbanic|savana|global\s+desi|w\s+for\s+woman|lakme|maybelline|swiss\s+beauty|sugar\s+cosmetics|kay\s+beauty|nyx|renee|kids|kid's|boys?|baby|infant|toddler|newborn|diapers?|pampers|stroller|pram)\b""",
         option = RegexOption.IGNORE_CASE
     )
 
@@ -41,17 +44,51 @@ object NoiseFilterPolicy {
     )
 
     /**
+     * Returns the matched women's/kids' token if [text] targets women/kids (and is not explicitly
+     * unisex with "men"), or null otherwise. Reused by [com.example.scout.domain.extraction.PlatformSaleDetector].
+     */
+    fun womensOrKidsHit(text: String): String? {
+        val hit = WOMENS_AND_KIDS_REGEX.find(text)?.value ?: return null
+        val isUnisexWithMen = MENS_EXPLICIT_REGEX.containsMatchIn(text) &&
+            hit.lowercase() in setOf("women", "women's", "womens", "woman", "woman's", "womans", "female")
+        return if (isUnisexWithMen) null else hit
+    }
+
+    /**
+     * Returns true when the women's/kids' guard rejects [deal] (even if it loosely matched a
+     * men's/unisex wishlist item). Only bypassed when the matched wishlist item itself asks for
+     * women's/kids' products.
+     */
+    fun isExcludedByWomensOrKids(
+        deal: RawDealInput,
+        enrichment: ExtractedProduct?,
+        preferences: UserPreferences,
+        matchedWishlistItem: WishlistItem? = null
+    ): Boolean {
+        if (!preferences.hideWomensAndKids) return false
+        val wishlistAsksForWomensOrKids = matchedWishlistItem != null &&
+            WOMENS_AND_KIDS_REGEX.containsMatchIn("${matchedWishlistItem.title} ${matchedWishlistItem.category}")
+        if (wishlistAsksForWomensOrKids) return false
+        val text = listOfNotNull(
+            enrichment?.title,
+            enrichment?.brand,
+            enrichment?.category,
+            deal.rawTitle,
+            deal.rawText
+        ).joinToString(" ")
+        return womensOrKidsHit(text) != null
+    }
+
+    /**
      * Returns a concise reason string if the deal should be hidden as noise, or null if it should stay visible.
-     * Active wishlist matches ALWAYS bypass this filter so explicit user preferences win.
      */
     fun exclusionReason(
         deal: RawDealInput,
         enrichment: ExtractedProduct?,
         evaluation: DealEvaluation,
-        preferences: UserPreferences
+        preferences: UserPreferences,
+        matchedWishlistItem: WishlistItem? = null
     ): String? {
-        if (evaluation.verdict.isRelevant) return null
-
         val text = listOfNotNull(
             enrichment?.title,
             enrichment?.brand,
@@ -60,17 +97,13 @@ object NoiseFilterPolicy {
             deal.rawText
         ).joinToString(" ")
 
-        if (preferences.hideWomensAndKids) {
-            val hit = WOMENS_AND_KIDS_REGEX.find(text)?.value
-            if (hit != null) {
-                // Guard against unisex/men+women titles like "Men & Women Running Shoes".
-                val isUnisexWithMen = MENS_EXPLICIT_REGEX.containsMatchIn(text) &&
-                    hit.lowercase() in setOf("women", "women's", "womens", "woman", "female")
-                if (!isUnisexWithMen) {
-                    return "Filtered: women/kids ($hit)"
-                }
-            }
+        if (isExcludedByWomensOrKids(deal, enrichment, preferences, matchedWishlistItem)) {
+            val hit = womensOrKidsHit(text) ?: "women/kids"
+            return "Filtered: women/kids ($hit)"
         }
+
+        // Active wishlist matches still bypass the general category allowlist (e.g. a requested Smart TV).
+        if (evaluation.verdict.isRelevant) return null
 
         if (preferences.hideUnrelatedCategories) {
             val isAllowed = ALLOWED_CLOTHING_AND_FOOTWEAR_REGEX.containsMatchIn(text) ||

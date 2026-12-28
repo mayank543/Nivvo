@@ -24,6 +24,7 @@ import com.example.scout.domain.repository.DealRepository
 import com.example.scout.domain.repository.PriceHistoryRepository
 import com.example.scout.domain.repository.UserPreferencesRepository
 import com.example.scout.domain.repository.WishlistRepository
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -49,13 +50,17 @@ class HomeViewModel(
     private val enrichingDealIds = MutableStateFlow<Set<String>>(emptySet())
     private val activeFilter = MutableStateFlow(DealFeedFilter.RELEVANT)
     private val activeSort = MutableStateFlow(DealSortOption.CONFIDENCE)
+    private val refreshTick = MutableStateFlow(0)
+    private val isRefreshing = MutableStateFlow(false)
 
     private data class UiControls(
         val filter: DealFeedFilter,
         val sortOption: DealSortOption,
         val draft: AddDealDraft?,
         val loadingIds: Set<String>,
-        val preferences: UserPreferences
+        val preferences: UserPreferences,
+        val refreshTick: Int,
+        val isRefreshing: Boolean
     )
 
     val uiState: StateFlow<HomeUiState> = combine(
@@ -68,19 +73,43 @@ class HomeViewModel(
             activeSort,
             addDealDraft,
             enrichingDealIds,
-            preferencesRepository.observe()
-        ) { filter, sort, draft, loading, prefs ->
-            UiControls(filter, sort, draft, loading, prefs)
+            preferencesRepository.observe(),
+            refreshTick,
+            isRefreshing
+        ) { values ->
+            @Suppress("UNCHECKED_CAST")
+            UiControls(
+                filter = values[0] as DealFeedFilter,
+                sortOption = values[1] as DealSortOption,
+                draft = values[2] as AddDealDraft?,
+                loadingIds = values[3] as Set<String>,
+                preferences = values[4] as UserPreferences,
+                refreshTick = values[5] as Int,
+                isRefreshing = values[6] as Boolean
+            )
         }
     ) { deals, enrichments, wishlist, feedbackMap, controls ->
         val visibleItems = mutableListOf<DealFeedItem>()
         val detectedSales = mutableListOf<PlatformSale>()
         var hiddenNoise = 0
         val now = clock()
+        val wishlistById = wishlist.associateBy { it.id }
 
         for (deal in deals) {
             val enrichment = enrichments[deal.id]
             val evaluation = DealMatcher.evaluate(deal, enrichment, wishlist)
+            val matchedItem = evaluation.matchedWishlistItemId?.let { wishlistById[it] }
+
+            val isWomensOrKidsBlocked = NoiseFilterPolicy.isExcludedByWomensOrKids(
+                deal = deal,
+                enrichment = enrichment,
+                preferences = controls.preferences,
+                matchedWishlistItem = matchedItem
+            )
+            if (isWomensOrKidsBlocked) {
+                hiddenNoise++
+                continue
+            }
 
             if (!evaluation.verdict.isRelevant) {
                 val sale = PlatformSaleDetector.detect(deal, enrichment)
@@ -94,21 +123,23 @@ class HomeViewModel(
                 deal = deal,
                 enrichment = enrichment,
                 evaluation = evaluation,
-                preferences = controls.preferences
+                preferences = controls.preferences,
+                matchedWishlistItem = matchedItem
             )
             if (noiseReason != null) {
                 hiddenNoise++
-            } else {
-                visibleItems.add(
-                    DealFeedItem(
-                        deal = deal,
-                        enrichment = enrichment,
-                        evaluation = evaluation,
-                        feedbackStatus = feedbackMap[deal.id]?.status,
-                        isEnriching = deal.id in controls.loadingIds
-                    )
-                )
+                continue
             }
+
+            visibleItems.add(
+                DealFeedItem(
+                    deal = deal,
+                    enrichment = enrichment,
+                    evaluation = evaluation,
+                    feedbackStatus = feedbackMap[deal.id]?.status,
+                    isEnriching = deal.id in controls.loadingIds
+                )
+            )
         }
 
         val liveSales = PlatformSaleDetector.groupActiveSales(detectedSales, nowEpochMillis = now)
@@ -119,13 +150,28 @@ class HomeViewModel(
             hiddenNoiseCount = hiddenNoise,
             filter = controls.filter,
             sortOption = controls.sortOption,
-            addDealDraft = controls.draft
+            addDealDraft = controls.draft,
+            isRefreshing = controls.isRefreshing,
+            nowEpochMillis = now
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = HomeUiState()
     )
+
+    fun refresh() {
+        if (isRefreshing.value) return
+        viewModelScope.launch {
+            isRefreshing.value = true
+            try {
+                refreshTick.update { it + 1 }
+                delay(400)
+            } finally {
+                isRefreshing.value = false
+            }
+        }
+    }
 
     fun selectFilter(filter: DealFeedFilter) {
         activeFilter.value = filter

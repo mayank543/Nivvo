@@ -138,8 +138,9 @@ object PlatformSaleDetector {
 
         val platform = resolvePlatform(url, enrichment, combined) ?: return null
 
-        // Skip clearly non-target sale topics (grocery, appliances, women's makeup, etc.).
+        // Skip clearly non-target sale topics (grocery, appliances, women's/kids' apparel, etc.).
         if (EXCLUDED_SALE_TOPIC_REGEX.containsMatchIn(combined)) return null
+        if (com.example.scout.domain.filtering.NoiseFilterPolicy.womensOrKidsHit(combined) != null) return null
 
         val hasSaleEvent = SALE_EVENT_REGEX.containsMatchIn(combined)
         val broadDiscountMatch = BROAD_DISCOUNT_REGEX.find(combined)

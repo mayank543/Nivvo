@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -43,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.scout.R
+import com.example.scout.data.ingestion.NotificationAccessHelper
 import com.example.scout.domain.extraction.PlatformSale
 import com.example.scout.domain.model.DealEvaluation
 import com.example.scout.domain.model.DealFeedbackStatus
@@ -153,6 +157,12 @@ fun HomeRoute(
         },
         onDeleteDeal = viewModel::deleteDeal,
         onDismissLiveSale = viewModel::dismissLiveSale,
+        onRefresh = {
+            if (NotificationAccessHelper.isAccessGranted(context)) {
+                NotificationAccessHelper.requestRebind(context)
+            }
+            viewModel.refresh()
+        },
         modifier = modifier
     )
 }
@@ -174,7 +184,8 @@ fun HomeScreen(
     onToggleFeedback: (DealFeedItem, DealFeedbackStatus) -> Unit,
     onDeleteDeal: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onDismissLiveSale: (List<String>) -> Unit = {}
+    onDismissLiveSale: (List<String>) -> Unit = {},
+    onRefresh: () -> Unit = {}
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
@@ -195,41 +206,46 @@ fun HomeScreen(
             }
         }
     ) { innerPadding ->
-        if (uiState.allItems.isEmpty() && uiState.liveSales.isEmpty() && uiState.hiddenNoiseCount == 0) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                EmptyStateView(
-                    iconRes = R.drawable.ic_nav_home_outline,
-                    title = stringResource(R.string.home_empty_title),
-                    message = stringResource(R.string.home_empty_message),
-                    actionLabel = stringResource(R.string.home_empty_action),
-                    onActionClick = onAddDealClick,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                TextButton(onClick = onOpenWishlist) {
-                    Text(text = stringResource(R.string.home_secondary_action))
+        PullToRefreshBox(
+            isRefreshing = uiState.isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            if (uiState.allItems.isEmpty() && uiState.liveSales.isEmpty() && uiState.hiddenNoiseCount == 0) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    EmptyStateView(
+                        iconRes = R.drawable.ic_nav_home_outline,
+                        title = stringResource(R.string.home_empty_title),
+                        message = stringResource(R.string.home_empty_message),
+                        actionLabel = stringResource(R.string.home_empty_action),
+                        onActionClick = onAddDealClick,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    TextButton(onClick = onOpenWishlist) {
+                        Text(text = stringResource(R.string.home_secondary_action))
+                    }
                 }
-            }
-        } else {
-            val visible = uiState.visibleItems
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 4.dp,
-                    bottom = 88.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            } else {
+                val visible = uiState.visibleItems
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 4.dp,
+                        bottom = 88.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 item {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -287,6 +303,7 @@ fun HomeScreen(
                     item(key = "live_sales_strip") {
                         LiveSalesStrip(
                             sales = uiState.liveSales,
+                            nowEpochMillis = uiState.nowEpochMillis,
                             onOpenUrl = onOpenUrl,
                             onDismissSale = onDismissLiveSale
                         )
@@ -329,6 +346,7 @@ fun HomeScreen(
                     ) { feedItem ->
                         CapturedDealCard(
                             item = feedItem,
+                            nowEpochMillis = uiState.nowEpochMillis,
                             onOpenUrl = onOpenUrl,
                             onEnrich = { onEnrichDeal(feedItem.deal) },
                             onToggleFeedback = { status -> onToggleFeedback(feedItem, status) },
@@ -352,6 +370,7 @@ fun HomeScreen(
                 }
             }
         }
+        }
     }
 
     uiState.addDealDraft?.let { draft ->
@@ -368,6 +387,7 @@ fun HomeScreen(
 @Composable
 private fun CapturedDealCard(
     item: DealFeedItem,
+    nowEpochMillis: Long,
     onOpenUrl: (String) -> Unit,
     onEnrich: () -> Unit,
     onToggleFeedback: (DealFeedbackStatus) -> Unit,
@@ -380,9 +400,8 @@ private fun CapturedDealCard(
     val linkLabel = item.linkLabel
     var showDetails by remember(deal.id) { mutableStateOf(false) }
 
-    val nowMillis = remember(deal.receivedAtEpochMillis) { System.currentTimeMillis() }
-    val relativeTime = remember(deal.receivedAtEpochMillis, nowMillis) {
-        formatRelativeAgo(deal.receivedAtEpochMillis, nowMillis)
+    val relativeTime = remember(deal.receivedAtEpochMillis, nowEpochMillis) {
+        formatRelativeAgo(deal.receivedAtEpochMillis, nowEpochMillis)
     }
     val sourceLabel = enrichment?.retailer ?: deal.source.label()
     val wishlistLabel = evaluation.matchedWishlistTitle?.let {
@@ -956,6 +975,7 @@ private fun formatRelativeAgo(timestampMillis: Long, nowMillis: Long): String {
 @Composable
 private fun LiveSalesStrip(
     sales: List<PlatformSale>,
+    nowEpochMillis: Long,
     onOpenUrl: (String) -> Unit,
     onDismissSale: (List<String>) -> Unit
 ) {
@@ -981,6 +1001,7 @@ private fun LiveSalesStrip(
             items(items = sales, key = { it.id }) { sale ->
                 LiveSaleCard(
                     sale = sale,
+                    nowEpochMillis = nowEpochMillis,
                     onOpenUrl = onOpenUrl,
                     onDismiss = { onDismissSale(sale.sourceDealIds) }
                 )
@@ -992,12 +1013,12 @@ private fun LiveSalesStrip(
 @Composable
 private fun LiveSaleCard(
     sale: PlatformSale,
+    nowEpochMillis: Long,
     onOpenUrl: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val now = remember(sale.lastSeenEpochMillis) { System.currentTimeMillis() }
-    val seenText = remember(sale.lastSeenEpochMillis, now) {
-        formatRelativeAgo(sale.lastSeenEpochMillis, now)
+    val seenText = remember(sale.lastSeenEpochMillis, nowEpochMillis) {
+        formatRelativeAgo(sale.lastSeenEpochMillis, nowEpochMillis)
     }
     val timeSummary = listOfNotNull(sale.timeWindow, seenText).joinToString(" • ")
 

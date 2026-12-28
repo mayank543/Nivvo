@@ -86,7 +86,9 @@ data class HomeUiState(
     val hiddenNoiseCount: Int = 0,
     val filter: DealFeedFilter = DealFeedFilter.RELEVANT,
     val sortOption: DealSortOption = DealSortOption.CONFIDENCE,
-    val addDealDraft: AddDealDraft? = null
+    val addDealDraft: AddDealDraft? = null,
+    val isRefreshing: Boolean = false,
+    val nowEpochMillis: Long = System.currentTimeMillis()
 ) {
     val relevantCount: Int
         get() = allItems.count { it.evaluation.verdict.isRelevant }

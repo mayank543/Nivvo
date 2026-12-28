@@ -78,6 +78,16 @@ class PlatformSaleDetectorTest {
             receivedAtEpochMillis = now
         )
         assertNull(PlatformSaleDetector.detect(grocery, enrichment = null))
+
+        val clovia = RawDealInput(
+            id = "w1",
+            source = DealSource.NOTIFICATION,
+            rawText = "Myntra Clovia Women's Clothing Sale up to 70% off https://www.myntra.com/clovia",
+            extractedUrl = "https://www.myntra.com/clovia",
+            fingerprint = "fp-w1",
+            receivedAtEpochMillis = now
+        )
+        assertNull(PlatformSaleDetector.detect(clovia, enrichment = null))
     }
 
     @Test
