@@ -83,6 +83,8 @@ data class AddDealDraft(
 data class HomeUiState(
     val allItems: List<DealFeedItem> = emptyList(),
     val liveSales: List<PlatformSale> = emptyList(),
+    val archivedItems: List<DealFeedItem> = emptyList(),
+    val archivedSales: List<PlatformSale> = emptyList(),
     val hiddenNoiseCount: Int = 0,
     val filter: DealFeedFilter = DealFeedFilter.RELEVANT,
     val sortOption: DealSortOption = DealSortOption.CONFIDENCE,
@@ -90,6 +92,8 @@ data class HomeUiState(
     val isRefreshing: Boolean = false,
     val nowEpochMillis: Long = System.currentTimeMillis()
 ) {
+    val archivedCount: Int
+        get() = archivedSales.size + archivedItems.size
     val relevantCount: Int
         get() = allItems.count { it.evaluation.verdict.isRelevant }
 

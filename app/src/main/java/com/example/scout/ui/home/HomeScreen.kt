@@ -37,15 +37,18 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -105,6 +108,9 @@ fun HomeRoute(
     val emptyFieldError = stringResource(R.string.home_add_deal_error_empty)
     val enrichedLabel = stringResource(R.string.home_enrich_saved)
     val openLinkError = stringResource(R.string.home_open_link_error)
+    val archivedSnackbar = stringResource(R.string.home_archived_snackbar)
+    val restoredSnackbar = stringResource(R.string.home_restored_snackbar)
+    val undoLabel = stringResource(R.string.home_undo_action)
 
     LaunchedEffect(externalStatusMessage) {
         if (externalStatusMessage != null) {
@@ -156,7 +162,23 @@ fun HomeRoute(
             viewModel.toggleFeedback(item.deal.id, status, item.feedbackStatus)
         },
         onDeleteDeal = viewModel::deleteDeal,
-        onDismissLiveSale = viewModel::dismissLiveSale,
+        onArchiveDealIds = { ids ->
+            viewModel.archiveDealIds(ids)
+            scope.launch {
+                val result = snackbarHostState.showSnackbar(
+                    message = archivedSnackbar,
+                    actionLabel = undoLabel
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    viewModel.restoreDealIds(ids)
+                }
+            }
+        },
+        onRestoreDealIds = { ids ->
+            viewModel.restoreDealIds(ids)
+            scope.launch { snackbarHostState.showSnackbar(restoredSnackbar) }
+        },
+        onDeleteDealIds = viewModel::deleteDealIds,
         onRefresh = {
             if (NotificationAccessHelper.isAccessGranted(context)) {
                 NotificationAccessHelper.requestRebind(context)
@@ -184,16 +206,35 @@ fun HomeScreen(
     onToggleFeedback: (DealFeedItem, DealFeedbackStatus) -> Unit,
     onDeleteDeal: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onDismissLiveSale: (List<String>) -> Unit = {},
+    onArchiveDealIds: (List<String>) -> Unit = {},
+    onRestoreDealIds: (List<String>) -> Unit = {},
+    onDeleteDealIds: (List<String>) -> Unit = {},
     onRefresh: () -> Unit = {}
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
+    var showArchivedSheet by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier,
         topBar = {
             TopAppBar(
-                title = { Text(text = stringResource(R.string.home_title)) }
+                title = { Text(text = stringResource(R.string.home_title)) },
+                actions = {
+                    if (uiState.archivedCount > 0) {
+                        TextButton(onClick = { showArchivedSheet = true }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_archive),
+                                contentDescription = stringResource(R.string.home_archived_sheet_title),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.home_archived_button, uiState.archivedCount),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
             )
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -305,7 +346,7 @@ fun HomeScreen(
                             sales = uiState.liveSales,
                             nowEpochMillis = uiState.nowEpochMillis,
                             onOpenUrl = onOpenUrl,
-                            onDismissSale = onDismissLiveSale
+                            onArchiveSale = onArchiveDealIds
                         )
                     }
                 }
@@ -350,6 +391,7 @@ fun HomeScreen(
                             onOpenUrl = onOpenUrl,
                             onEnrich = { onEnrichDeal(feedItem.deal) },
                             onToggleFeedback = { status -> onToggleFeedback(feedItem, status) },
+                            onArchive = { onArchiveDealIds(listOf(feedItem.deal.id)) },
                             onDelete = { onDeleteDeal(feedItem.deal.id) }
                         )
                     }
@@ -373,6 +415,16 @@ fun HomeScreen(
         }
     }
 
+    if (showArchivedSheet) {
+        ArchivedSheet(
+            archivedSales = uiState.archivedSales,
+            archivedItems = uiState.archivedItems,
+            onRestoreIds = onRestoreDealIds,
+            onDeleteIds = onDeleteDealIds,
+            onDismiss = { showArchivedSheet = false }
+        )
+    }
+
     uiState.addDealDraft?.let { draft ->
         AddDealSheet(
             draft = draft,
@@ -391,6 +443,7 @@ private fun CapturedDealCard(
     onOpenUrl: (String) -> Unit,
     onEnrich: () -> Unit,
     onToggleFeedback: (DealFeedbackStatus) -> Unit,
+    onArchive: () -> Unit,
     onDelete: () -> Unit
 ) {
     val deal = item.deal
@@ -628,6 +681,23 @@ private fun CapturedDealCard(
                                         onClick = { onToggleFeedback(DealFeedbackStatus.DISMISSED) },
                                         label = { Text(stringResource(R.string.feedback_dismissed)) }
                                     )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(
+                                    onClick = onArchive,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_archive),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(stringResource(R.string.home_archive_action))
                                 }
                             }
                         }
@@ -977,7 +1047,7 @@ private fun LiveSalesStrip(
     sales: List<PlatformSale>,
     nowEpochMillis: Long,
     onOpenUrl: (String) -> Unit,
-    onDismissSale: (List<String>) -> Unit
+    onArchiveSale: (List<String>) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -1003,7 +1073,7 @@ private fun LiveSalesStrip(
                     sale = sale,
                     nowEpochMillis = nowEpochMillis,
                     onOpenUrl = onOpenUrl,
-                    onDismiss = { onDismissSale(sale.sourceDealIds) }
+                    onArchive = { onArchiveSale(sale.sourceDealIds) }
                 )
             }
         }
@@ -1015,7 +1085,7 @@ private fun LiveSaleCard(
     sale: PlatformSale,
     nowEpochMillis: Long,
     onOpenUrl: (String) -> Unit,
-    onDismiss: () -> Unit
+    onArchive: () -> Unit
 ) {
     val seenText = remember(sale.lastSeenEpochMillis, nowEpochMillis) {
         formatRelativeAgo(sale.lastSeenEpochMillis, nowEpochMillis)
@@ -1062,14 +1132,14 @@ private fun LiveSaleCard(
                     }
                 }
                 IconButton(
-                    onClick = onDismiss,
+                    onClick = onArchive,
                     modifier = Modifier.size(28.dp)
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_close),
+                        painter = painterResource(R.drawable.ic_archive),
                         contentDescription = stringResource(R.string.home_live_sale_dismiss),
                         modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
                     )
                 }
             }
@@ -1154,6 +1224,150 @@ private fun LiveSaleCard(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ArchivedSheet(
+    archivedSales: List<PlatformSale>,
+    archivedItems: List<DealFeedItem>,
+    onRestoreIds: (List<String>) -> Unit,
+    onDeleteIds: (List<String>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.home_archived_sheet_title),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (archivedSales.isEmpty() && archivedItems.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.home_archived_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 12.dp)
+                )
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.heightIn(max = 420.dp)
+                ) {
+                    if (archivedSales.isNotEmpty()) {
+                        item(key = "archived_sales_header") {
+                            Text(
+                                text = stringResource(R.string.home_archived_sales_section),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        items(items = archivedSales, key = { "arch:${it.id}" }) { sale ->
+                            ArchivedRow(
+                                title = listOfNotNull(sale.platform, sale.discountLabel).joinToString(" · "),
+                                subtitle = listOfNotNull(sale.targetCategory, sale.headline).joinToString(" · "),
+                                onRestore = { onRestoreIds(sale.sourceDealIds) },
+                                onDelete = { onDeleteIds(sale.sourceDealIds) }
+                            )
+                        }
+                    }
+                    if (archivedItems.isNotEmpty()) {
+                        item(key = "archived_deals_header") {
+                            Text(
+                                text = stringResource(R.string.home_archived_deals_section),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = if (archivedSales.isNotEmpty()) 6.dp else 0.dp)
+                            )
+                        }
+                        items(items = archivedItems, key = { "arch:${it.deal.id}" }) { item ->
+                            val subtitle = listOfNotNull(
+                                item.enrichment?.retailer,
+                                item.enrichment?.sellingPriceInr?.let(::formatInr)
+                            ).joinToString(" · ").ifEmpty { item.deal.source.label() }
+                            ArchivedRow(
+                                title = item.displayTitle,
+                                subtitle = subtitle,
+                                onRestore = { onRestoreIds(listOf(item.deal.id)) },
+                                onDelete = { onDeleteIds(listOf(item.deal.id)) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArchivedRow(
+    title: String,
+    subtitle: String,
+    onRestore: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            TextButton(
+                onClick = onRestore,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(stringResource(R.string.home_restore_action))
+            }
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_delete_outline),
+                    contentDescription = stringResource(R.string.action_delete),
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                )
             }
         }
     }

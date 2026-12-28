@@ -91,13 +91,39 @@ class HomeViewModel(
     ) { deals, enrichments, wishlist, feedbackMap, controls ->
         val visibleItems = mutableListOf<DealFeedItem>()
         val detectedSales = mutableListOf<PlatformSale>()
+        val archivedItems = mutableListOf<DealFeedItem>()
+        val archivedSalesRaw = mutableListOf<PlatformSale>()
         var hiddenNoise = 0
         val now = clock()
         val wishlistById = wishlist.associateBy { it.id }
+        val archivedSet = controls.preferences.archivedDealIds.toSet()
 
         for (deal in deals) {
             val enrichment = enrichments[deal.id]
             val evaluation = DealMatcher.evaluate(deal, enrichment, wishlist)
+
+            if (deal.id in archivedSet) {
+                val archivedSale = if (!evaluation.verdict.isRelevant) {
+                    PlatformSaleDetector.detect(deal, enrichment)
+                } else {
+                    null
+                }
+                if (archivedSale != null) {
+                    archivedSalesRaw.add(archivedSale)
+                } else {
+                    archivedItems.add(
+                        DealFeedItem(
+                            deal = deal,
+                            enrichment = enrichment,
+                            evaluation = evaluation,
+                            feedbackStatus = feedbackMap[deal.id]?.status,
+                            isEnriching = deal.id in controls.loadingIds
+                        )
+                    )
+                }
+                continue
+            }
+
             val matchedItem = evaluation.matchedWishlistItemId?.let { wishlistById[it] }
 
             val isWomensOrKidsBlocked = NoiseFilterPolicy.isExcludedByWomensOrKids(
@@ -143,10 +169,17 @@ class HomeViewModel(
         }
 
         val liveSales = PlatformSaleDetector.groupActiveSales(detectedSales, nowEpochMillis = now)
+        val archivedSales = PlatformSaleDetector.groupActiveSales(
+            sales = archivedSalesRaw,
+            nowEpochMillis = now,
+            maxAgeMillis = 365L * 24L * 60L * 60L * 1000L
+        )
 
         HomeUiState(
             allItems = visibleItems,
             liveSales = liveSales,
+            archivedItems = archivedItems,
+            archivedSales = archivedSales,
             hiddenNoiseCount = hiddenNoise,
             filter = controls.filter,
             sortOption = controls.sortOption,
@@ -262,13 +295,29 @@ class HomeViewModel(
 
     fun deleteDeal(id: String) {
         viewModelScope.launch {
+            preferencesRepository.restoreDealIds(listOf(id))
             dealRepository.delete(id)
         }
     }
 
-    fun dismissLiveSale(dealIds: List<String>) {
+    fun deleteDealIds(dealIds: List<String>) {
         viewModelScope.launch {
+            preferencesRepository.restoreDealIds(dealIds)
             dealIds.forEach { dealRepository.delete(it) }
+        }
+    }
+
+    fun archiveDealIds(dealIds: List<String>) {
+        if (dealIds.isEmpty()) return
+        viewModelScope.launch {
+            preferencesRepository.archiveDealIds(dealIds)
+        }
+    }
+
+    fun restoreDealIds(dealIds: List<String>) {
+        if (dealIds.isEmpty()) return
+        viewModelScope.launch {
+            preferencesRepository.restoreDealIds(dealIds)
         }
     }
 

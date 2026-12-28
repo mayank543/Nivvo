@@ -34,5 +34,6 @@ data class UserPreferences(
     val alertThreshold: AlertThreshold = AlertThreshold.BUY_NOW_ONLY,
     val alertedFingerprints: List<String> = emptyList(),
     val hideWomensAndKids: Boolean = true,
-    val hideUnrelatedCategories: Boolean = true
+    val hideUnrelatedCategories: Boolean = true,
+    val archivedDealIds: List<String> = emptyList()
 )

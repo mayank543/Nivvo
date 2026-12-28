@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.map
 
 private const val STORE_NAME = "scout_user_preferences"
 private const val MAX_ALERTED_FINGERPRINTS = 300
+private const val MAX_ARCHIVED_DEAL_IDS = 300
 
 private val Context.userPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(
     name = STORE_NAME
@@ -36,6 +37,7 @@ class DataStoreUserPreferencesRepository(
         val ALERTED_FINGERPRINTS = stringPreferencesKey("alerted_fingerprints")
         val HIDE_WOMENS_AND_KIDS = booleanPreferencesKey("hide_womens_and_kids")
         val HIDE_UNRELATED_CATEGORIES = booleanPreferencesKey("hide_unrelated_categories")
+        val ARCHIVED_DEAL_IDS = stringPreferencesKey("archived_deal_ids")
     }
 
     override fun observe(): Flow<UserPreferences> =
@@ -47,6 +49,10 @@ class DataStoreUserPreferencesRepository(
                 ?.let(StringListCodec::decode)
                 ?: emptyList()
 
+            val archivedIds = prefs[Keys.ARCHIVED_DEAL_IDS]
+                ?.let(StringListCodec::decode)
+                ?: emptyList()
+
             UserPreferences(
                 currencyCode = prefs[Keys.CURRENCY_CODE] ?: "INR",
                 notificationIngestionEnabled = prefs[Keys.NOTIFICATION_INGESTION_ENABLED] ?: false,
@@ -55,7 +61,8 @@ class DataStoreUserPreferencesRepository(
                 alertThreshold = threshold,
                 alertedFingerprints = fingerprints,
                 hideWomensAndKids = prefs[Keys.HIDE_WOMENS_AND_KIDS] ?: true,
-                hideUnrelatedCategories = prefs[Keys.HIDE_UNRELATED_CATEGORIES] ?: true
+                hideUnrelatedCategories = prefs[Keys.HIDE_UNRELATED_CATEGORIES] ?: true,
+                archivedDealIds = archivedIds
             )
         }
 
@@ -108,6 +115,30 @@ class DataStoreUserPreferencesRepository(
                 ?: emptyList()
             val updated = (current + fingerprint).takeLast(MAX_ALERTED_FINGERPRINTS)
             prefs[Keys.ALERTED_FINGERPRINTS] = StringListCodec.encode(updated)
+        }
+    }
+
+    override suspend fun archiveDealIds(dealIds: List<String>) {
+        if (dealIds.isEmpty()) return
+        context.userPreferencesDataStore.edit { prefs ->
+            val current = prefs[Keys.ARCHIVED_DEAL_IDS]
+                ?.let(StringListCodec::decode)
+                ?.filterNot { it in dealIds }
+                ?: emptyList()
+            val updated = (current + dealIds.distinct()).takeLast(MAX_ARCHIVED_DEAL_IDS)
+            prefs[Keys.ARCHIVED_DEAL_IDS] = StringListCodec.encode(updated)
+        }
+    }
+
+    override suspend fun restoreDealIds(dealIds: List<String>) {
+        if (dealIds.isEmpty()) return
+        val toRemove = dealIds.toSet()
+        context.userPreferencesDataStore.edit { prefs ->
+            val current = prefs[Keys.ARCHIVED_DEAL_IDS]
+                ?.let(StringListCodec::decode)
+                ?: emptyList()
+            val updated = current.filterNot { it in toRemove }
+            prefs[Keys.ARCHIVED_DEAL_IDS] = StringListCodec.encode(updated)
         }
     }
 }

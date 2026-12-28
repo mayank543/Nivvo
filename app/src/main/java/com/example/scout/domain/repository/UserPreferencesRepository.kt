@@ -13,4 +13,6 @@ interface UserPreferencesRepository {
     suspend fun setHideWomensAndKids(enabled: Boolean)
     suspend fun setHideUnrelatedCategories(enabled: Boolean)
     suspend fun recordAlertSent(fingerprint: String)
+    suspend fun archiveDealIds(dealIds: List<String>)
+    suspend fun restoreDealIds(dealIds: List<String>)
 }

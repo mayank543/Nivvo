@@ -254,6 +254,18 @@ private class PreviewUserPreferencesRepository : UserPreferencesRepository {
     override suspend fun recordAlertSent(fingerprint: String) {
         state.update { it.copy(alertedFingerprints = (it.alertedFingerprints + fingerprint).takeLast(300)) }
     }
+    override suspend fun archiveDealIds(dealIds: List<String>) {
+        state.update { current ->
+            val updated = (current.archivedDealIds.filterNot { it in dealIds } + dealIds.distinct()).takeLast(300)
+            current.copy(archivedDealIds = updated)
+        }
+    }
+    override suspend fun restoreDealIds(dealIds: List<String>) {
+        val toRemove = dealIds.toSet()
+        state.update { current ->
+            current.copy(archivedDealIds = current.archivedDealIds.filterNot { it in toRemove })
+        }
+    }
 }
 
 private fun navigateToTopLevel(
