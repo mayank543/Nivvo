@@ -26,12 +26,16 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.scout.ScoutApplication
+import com.example.scout.data.ai.SecretKeyStore
 import com.example.scout.data.alerts.ScoutNotifier
 import com.example.scout.data.extraction.HttpProductPageFetcher
 import com.example.scout.data.ingestion.NotificationDiagnostics
 import com.example.scout.data.repository.InMemoryDealFeedbackRepository
 import com.example.scout.data.repository.InMemoryDealRepository
 import com.example.scout.data.repository.InMemoryItemEmbeddingRepository
+import com.example.scout.data.repository.InMemoryLlmCacheRepository
+import com.example.scout.data.repository.InMemoryLlmLabelRepository
+import com.example.scout.data.repository.InMemoryLlmUsageRepository
 import com.example.scout.data.repository.InMemoryPreferenceEventRepository
 import com.example.scout.data.repository.InMemoryPreferenceModelRepository
 import com.example.scout.data.repository.InMemoryPriceHistoryRepository
@@ -44,6 +48,9 @@ import com.example.scout.domain.model.UserPreferences
 import com.example.scout.domain.repository.DealFeedbackRepository
 import com.example.scout.domain.repository.DealRepository
 import com.example.scout.domain.repository.ItemEmbeddingRepository
+import com.example.scout.domain.repository.LlmCacheRepository
+import com.example.scout.domain.repository.LlmLabelRepository
+import com.example.scout.domain.repository.LlmUsageRepository
 import com.example.scout.domain.repository.PreferenceEventRepository
 import com.example.scout.domain.repository.PreferenceModelRepository
 import com.example.scout.domain.repository.PriceHistoryRepository
@@ -74,6 +81,10 @@ fun ScoutApp(
     sharedItemRepository: SharedItemRepository = rememberDefaultSharedItemRepository(),
     itemEmbeddingRepository: ItemEmbeddingRepository = rememberDefaultItemEmbeddingRepository(),
     preferenceModelRepository: PreferenceModelRepository = rememberDefaultPreferenceModelRepository(),
+    llmCacheRepository: LlmCacheRepository = rememberDefaultLlmCacheRepository(),
+    llmLabelRepository: LlmLabelRepository = rememberDefaultLlmLabelRepository(),
+    llmUsageRepository: LlmUsageRepository = rememberDefaultLlmUsageRepository(),
+    secretKeyStore: SecretKeyStore? = rememberDefaultSecretKeyStore(),
     ingestRawDealUseCase: IngestRawDealUseCase = rememberDefaultIngestUseCase(dealRepository),
     productEnricher: ProductEnricher = rememberDefaultProductEnricher(),
     userPreferencesRepository: UserPreferencesRepository = rememberDefaultPreferencesRepository(),
@@ -141,7 +152,8 @@ fun ScoutApp(
                         preferenceEventRepository = preferenceEventRepository,
                         sharedItemRepository = sharedItemRepository,
                         itemEmbeddingRepository = itemEmbeddingRepository,
-                        preferenceModelRepository = preferenceModelRepository
+                        preferenceModelRepository = preferenceModelRepository,
+                        llmLabelRepository = llmLabelRepository
                     )
                 )
                 HomeRoute(
@@ -171,7 +183,11 @@ fun ScoutApp(
                         preferencesRepository = userPreferencesRepository,
                         preferenceEventRepository = preferenceEventRepository,
                         sharedItemRepository = sharedItemRepository,
-                        preferenceModelRepository = preferenceModelRepository
+                        preferenceModelRepository = preferenceModelRepository,
+                        llmCacheRepository = llmCacheRepository,
+                        llmLabelRepository = llmLabelRepository,
+                        llmUsageRepository = llmUsageRepository,
+                        secretKeyStore = secretKeyStore
                     )
                 )
                 SettingsRoute(
@@ -241,6 +257,36 @@ private fun rememberDefaultPreferenceModelRepository(): PreferenceModelRepositor
     return remember(app) {
         app?.appContainer?.preferenceModelRepository ?: InMemoryPreferenceModelRepository()
     }
+}
+
+@Composable
+private fun rememberDefaultLlmCacheRepository(): LlmCacheRepository {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app) {
+        app?.appContainer?.llmCacheRepository ?: InMemoryLlmCacheRepository()
+    }
+}
+
+@Composable
+private fun rememberDefaultLlmLabelRepository(): LlmLabelRepository {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app) {
+        app?.appContainer?.llmLabelRepository ?: InMemoryLlmLabelRepository()
+    }
+}
+
+@Composable
+private fun rememberDefaultLlmUsageRepository(): LlmUsageRepository {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app) {
+        app?.appContainer?.llmUsageRepository ?: InMemoryLlmUsageRepository()
+    }
+}
+
+@Composable
+private fun rememberDefaultSecretKeyStore(): SecretKeyStore? {
+    val app = LocalContext.current.applicationContext as? ScoutApplication
+    return remember(app) { app?.appContainer?.secretKeyStore }
 }
 
 @Composable
@@ -335,6 +381,18 @@ private class PreviewUserPreferencesRepository : UserPreferencesRepository {
             else current.manualLearnedOverrides - key
             current.copy(manualLearnedOverrides = updated)
         }
+    }
+    override suspend fun setLlmFallbackEnabled(enabled: Boolean) {
+        state.update { it.copy(llmFallbackEnabled = enabled) }
+    }
+    override suspend fun setLlmCloudEnabled(enabled: Boolean) {
+        state.update { it.copy(llmCloudEnabled = enabled) }
+    }
+    override suspend fun setGeminiModelName(modelName: String) {
+        state.update { it.copy(geminiModelName = modelName.trim().ifEmpty { UserPreferences.DEFAULT_GEMINI_MODEL }) }
+    }
+    override suspend fun setLlmDailyCap(cap: Int) {
+        state.update { it.copy(llmDailyCap = cap.coerceIn(1, 500)) }
     }
 }
 

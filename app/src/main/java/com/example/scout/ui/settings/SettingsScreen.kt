@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,6 +35,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -54,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -68,6 +72,7 @@ import com.example.scout.data.ingestion.NotificationDiagnostics
 import com.example.scout.data.ingestion.NotificationDiagnosticsState
 import com.example.scout.data.work.PreferenceMaintenanceWorker
 import com.example.scout.domain.dedup.DealFingerprinter
+import com.example.scout.domain.learning.LlmUsageDaily
 import com.example.scout.domain.learning.PreferenceEvent
 import com.example.scout.domain.learning.PreferenceModelState
 import com.example.scout.domain.learning.PreferenceProfile
@@ -93,6 +98,8 @@ fun SettingsRoute(
     val learnedProfile by viewModel.learnedProfile.collectAsStateWithLifecycle()
     val sharedItems by viewModel.sharedItems.collectAsStateWithLifecycle()
     val activeModelState by viewModel.activeModelState.collectAsStateWithLifecycle()
+    val todayLlmUsage by viewModel.todayLlmUsage.collectAsStateWithLifecycle()
+    val hasApiKey by viewModel.hasApiKey.collectAsStateWithLifecycle()
     val diagnosticsState by diagnostics.state.collectAsStateWithLifecycle()
     var listenerAccessGranted by remember {
         mutableStateOf(NotificationAccessHelper.isAccessGranted(context))
@@ -164,6 +171,15 @@ fun SettingsRoute(
         onDeleteSharedItem = viewModel::deleteSharedItem,
         onDeletePreferenceEvent = viewModel::deletePreferenceEvent,
         onClearPreferenceEvents = viewModel::clearPreferenceEvents,
+        todayLlmUsage = todayLlmUsage,
+        hasApiKey = hasApiKey,
+        onToggleLlmFallback = viewModel::setLlmFallbackEnabled,
+        onToggleLlmCloud = viewModel::setLlmCloudEnabled,
+        onSaveGeminiModel = viewModel::setGeminiModelName,
+        onSelectLlmDailyCap = viewModel::setLlmDailyCap,
+        onSaveApiKey = viewModel::saveApiKey,
+        onClearApiKey = viewModel::clearApiKey,
+        onClearLlmCache = viewModel::clearLlmCache,
         modifier = modifier
     )
 }
@@ -190,16 +206,26 @@ fun SettingsScreen(
     learnedProfile: PreferenceProfile = PreferenceProfile(),
     sharedItems: List<SharedItem> = emptyList(),
     activeModelState: PreferenceModelState? = null,
+    todayLlmUsage: LlmUsageDaily = LlmUsageDaily(""),
+    hasApiKey: Boolean = false,
     onTogglePreferenceLearning: (Boolean) -> Unit = {},
     onRebuildPreferencesNow: () -> Unit = {},
     onHideLearnedKey: (String) -> Unit = {},
     onOverrideLearnedWeight: (String, Double?) -> Unit = { _, _ -> },
     onDeleteSharedItem: (String) -> Unit = {},
     onDeletePreferenceEvent: (String) -> Unit = {},
-    onClearPreferenceEvents: () -> Unit = {}
+    onClearPreferenceEvents: () -> Unit = {},
+    onToggleLlmFallback: (Boolean) -> Unit = {},
+    onToggleLlmCloud: (Boolean) -> Unit = {},
+    onSaveGeminiModel: (String) -> Unit = {},
+    onSelectLlmDailyCap: (Int) -> Unit = {},
+    onSaveApiKey: (String) -> Unit = {},
+    onClearApiKey: () -> Unit = {},
+    onClearLlmCache: () -> Unit = {}
 ) {
     var showEventLogSheet by remember { mutableStateOf(false) }
     var showLearnedSheet by remember { mutableStateOf(false) }
+    var showLlmSheet by remember { mutableStateOf(false) }
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -349,6 +375,25 @@ fun SettingsScreen(
                         }
                     }
                 )
+                ListItem(
+                    headlineContent = { Text(text = stringResource(R.string.settings_llm_toggle_title)) },
+                    supportingContent = { Text(text = stringResource(R.string.settings_llm_toggle_subtitle)) },
+                    trailingContent = {
+                        Switch(
+                            checked = preferences.llmFallbackEnabled,
+                            onCheckedChange = onToggleLlmFallback
+                        )
+                    }
+                )
+                ListItem(
+                    headlineContent = { Text(text = stringResource(R.string.settings_llm_row_title)) },
+                    supportingContent = { Text(text = stringResource(R.string.settings_llm_row_subtitle)) },
+                    trailingContent = {
+                        TextButton(onClick = { showLlmSheet = true }) {
+                            Text(text = stringResource(R.string.home_show_details))
+                        }
+                    }
+                )
             }
             item {
                 SectionHeader(text = stringResource(R.string.settings_data_section))
@@ -358,6 +403,22 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+
+    if (showLlmSheet) {
+        LlmSettingsSheet(
+            preferences = preferences,
+            usage = todayLlmUsage,
+            hasApiKey = hasApiKey,
+            onToggleCloud = onToggleLlmCloud,
+            onSaveModel = onSaveGeminiModel,
+            onSelectDailyCap = onSelectLlmDailyCap,
+            onSaveApiKey = onSaveApiKey,
+            onClearApiKey = onClearApiKey,
+            onClearCache = onClearLlmCache,
+            onRunNow = onRebuildPreferencesNow,
+            onDismiss = { showLlmSheet = false }
+        )
     }
 
     if (showLearnedSheet) {
@@ -380,6 +441,186 @@ fun SettingsScreen(
             onClearAll = onClearPreferenceEvents,
             onDismiss = { showEventLogSheet = false }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun LlmSettingsSheet(
+    preferences: UserPreferences,
+    usage: LlmUsageDaily,
+    hasApiKey: Boolean,
+    onToggleCloud: (Boolean) -> Unit,
+    onSaveModel: (String) -> Unit,
+    onSelectDailyCap: (Int) -> Unit,
+    onSaveApiKey: (String) -> Unit,
+    onClearApiKey: () -> Unit,
+    onClearCache: () -> Unit,
+    onRunNow: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var modelInput by remember(preferences.geminiModelName) {
+        mutableStateOf(preferences.geminiModelName)
+    }
+    var keyInput by remember { mutableStateOf("") }
+    var runQueued by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_llm_row_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.action_close))
+                }
+            }
+
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.settings_llm_usage_summary,
+                            usage.cloudCalls,
+                            preferences.llmDailyCap,
+                            usage.nanoCalls,
+                            usage.cacheHits
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                onRunNow()
+                                runQueued = true
+                            }
+                        ) {
+                            Text(stringResource(R.string.settings_llm_run_now))
+                        }
+                        if (runQueued) {
+                            Text(
+                                text = stringResource(R.string.settings_llm_run_queued),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_llm_cloud_title)) },
+                supportingContent = { Text(stringResource(R.string.settings_llm_cloud_subtitle)) },
+                trailingContent = {
+                    Switch(
+                        checked = preferences.llmCloudEnabled,
+                        onCheckedChange = onToggleCloud
+                    )
+                }
+            )
+
+            Text(
+                text = stringResource(R.string.settings_llm_cap_label),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(10, 20, 50).forEach { cap ->
+                    FilterChip(
+                        selected = preferences.llmDailyCap == cap,
+                        onClick = { onSelectDailyCap(cap) },
+                        label = { Text("$cap / day") }
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = modelInput,
+                onValueChange = { modelInput = it },
+                label = { Text(stringResource(R.string.settings_llm_model_label)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { onSaveModel(modelInput) }) {
+                    Text(stringResource(R.string.settings_llm_save_model))
+                }
+            }
+
+            HorizontalDivider()
+
+            Text(
+                text = stringResource(
+                    if (hasApiKey) R.string.settings_llm_key_saved
+                    else R.string.settings_llm_key_missing
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (hasApiKey) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = keyInput,
+                onValueChange = { keyInput = it },
+                label = { Text(stringResource(R.string.settings_llm_key_label)) },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        onSaveApiKey(keyInput)
+                        keyInput = ""
+                    },
+                    enabled = keyInput.isNotBlank()
+                ) {
+                    Text(stringResource(R.string.settings_llm_key_save))
+                }
+                if (hasApiKey) {
+                    OutlinedButton(onClick = onClearApiKey) {
+                        Text(stringResource(R.string.settings_llm_key_clear))
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            TextButton(onClick = onClearCache) {
+                Text(stringResource(R.string.settings_llm_clear_cache))
+            }
+
+            Text(
+                text = stringResource(R.string.settings_llm_nano_terms),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

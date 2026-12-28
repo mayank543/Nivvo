@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -41,6 +42,10 @@ class DataStoreUserPreferencesRepository(
         val PREFERENCE_LEARNING_ENABLED = booleanPreferencesKey("preference_learning_enabled")
         val HIDDEN_LEARNED_KEYS = stringPreferencesKey("hidden_learned_keys")
         val MANUAL_LEARNED_OVERRIDES = stringPreferencesKey("manual_learned_overrides")
+        val LLM_FALLBACK_ENABLED = booleanPreferencesKey("llm_fallback_enabled")
+        val LLM_CLOUD_ENABLED = booleanPreferencesKey("llm_cloud_enabled")
+        val GEMINI_MODEL_NAME = stringPreferencesKey("gemini_model_name")
+        val LLM_DAILY_CAP = intPreferencesKey("llm_daily_cap")
     }
 
     override fun observe(): Flow<UserPreferences> =
@@ -83,7 +88,14 @@ class DataStoreUserPreferencesRepository(
                 archivedDealIds = archivedIds,
                 preferenceLearningEnabled = prefs[Keys.PREFERENCE_LEARNING_ENABLED] ?: false,
                 hiddenLearnedKeys = hiddenKeys,
-                manualLearnedOverrides = overrides
+                manualLearnedOverrides = overrides,
+                llmFallbackEnabled = prefs[Keys.LLM_FALLBACK_ENABLED] ?: false,
+                llmCloudEnabled = prefs[Keys.LLM_CLOUD_ENABLED] ?: false,
+                geminiModelName = prefs[Keys.GEMINI_MODEL_NAME]
+                    ?.takeIf { it.isNotBlank() }
+                    ?: UserPreferences.DEFAULT_GEMINI_MODEL,
+                llmDailyCap = (prefs[Keys.LLM_DAILY_CAP] ?: UserPreferences.DEFAULT_LLM_DAILY_CAP)
+                    .coerceIn(1, 500)
             )
         }
 
@@ -192,6 +204,31 @@ class DataStoreUserPreferencesRepository(
                 current
             }
             prefs[Keys.MANUAL_LEARNED_OVERRIDES] = StringListCodec.encode(updated)
+        }
+    }
+
+    override suspend fun setLlmFallbackEnabled(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.LLM_FALLBACK_ENABLED] = enabled
+        }
+    }
+
+    override suspend fun setLlmCloudEnabled(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.LLM_CLOUD_ENABLED] = enabled
+        }
+    }
+
+    override suspend fun setGeminiModelName(modelName: String) {
+        val cleaned = modelName.trim().ifEmpty { UserPreferences.DEFAULT_GEMINI_MODEL }
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.GEMINI_MODEL_NAME] = cleaned
+        }
+    }
+
+    override suspend fun setLlmDailyCap(cap: Int) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.LLM_DAILY_CAP] = cap.coerceIn(1, 500)
         }
     }
 }

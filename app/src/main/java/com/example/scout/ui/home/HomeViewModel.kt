@@ -15,6 +15,7 @@ import com.example.scout.domain.ingestion.IngestRawDealUseCase
 import com.example.scout.domain.learning.ClassifierWeights
 import com.example.scout.domain.learning.HashedTokenEmbeddingProvider
 import com.example.scout.domain.learning.ItemEmbedding
+import com.example.scout.domain.learning.LlmLabel
 import com.example.scout.domain.learning.ModelKind
 import com.example.scout.domain.learning.PreferenceEvent
 import com.example.scout.domain.learning.PreferenceEventFactory
@@ -39,6 +40,7 @@ import com.example.scout.domain.pricing.PriceAnalyzer
 import com.example.scout.domain.repository.DealFeedbackRepository
 import com.example.scout.domain.repository.DealRepository
 import com.example.scout.domain.repository.ItemEmbeddingRepository
+import com.example.scout.domain.repository.LlmLabelRepository
 import com.example.scout.domain.repository.PreferenceEventRepository
 import com.example.scout.domain.repository.PreferenceModelRepository
 import com.example.scout.domain.repository.PriceHistoryRepository
@@ -69,6 +71,7 @@ class HomeViewModel(
     private val sharedItemRepository: SharedItemRepository? = null,
     private val itemEmbeddingRepository: ItemEmbeddingRepository? = null,
     private val preferenceModelRepository: PreferenceModelRepository? = null,
+    private val llmLabelRepository: LlmLabelRepository? = null,
     private val clock: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
@@ -93,7 +96,8 @@ class HomeViewModel(
         val events: List<PreferenceEvent>,
         val sharedItems: List<SharedItem>,
         val embeddings: Map<String, ItemEmbedding>,
-        val activeModel: PreferenceModelState?
+        val activeModel: PreferenceModelState?,
+        val llmLabels: Map<String, LlmLabel>
     )
 
     private val eventsFlow = preferenceEventRepository?.observeRecent() ?: flowOf(emptyList())
@@ -103,14 +107,16 @@ class HomeViewModel(
         ?: flowOf(emptyMap())
     private val modelFlow = preferenceModelRepository?.observeActive(ModelKind.CLASSIFIER)
         ?: flowOf(null)
+    private val llmLabelsFlow = llmLabelRepository?.observeAll() ?: flowOf(emptyMap())
 
     private val learningFlow = combine(
         eventsFlow,
         sharedFlow,
         embeddingsFlow,
-        modelFlow
-    ) { events, shared, embeddings, model ->
-        LearningSnapshot(events, shared, embeddings, model)
+        modelFlow,
+        llmLabelsFlow
+    ) { events, shared, embeddings, model, llmLabels ->
+        LearningSnapshot(events, shared, embeddings, model, llmLabels)
     }
 
     val uiState: StateFlow<HomeUiState> = combine(
@@ -283,7 +289,12 @@ class HomeViewModel(
                     profile = profile,
                     embeddingDelta = embDelta,
                     classifier = activeClassifier,
-                    hasVerifiedPrice = enrichment?.sellingPriceInr != null
+                    hasVerifiedPrice = enrichment?.sellingPriceInr != null,
+                    llmLabel = if (controls.preferences.llmFallbackEnabled) {
+                        learning.llmLabels[deal.fingerprint]
+                    } else {
+                        null
+                    }
                 )
             } else {
                 null
@@ -580,7 +591,8 @@ class HomeViewModel(
             preferenceEventRepository: PreferenceEventRepository? = null,
             sharedItemRepository: SharedItemRepository? = null,
             itemEmbeddingRepository: ItemEmbeddingRepository? = null,
-            preferenceModelRepository: PreferenceModelRepository? = null
+            preferenceModelRepository: PreferenceModelRepository? = null,
+            llmLabelRepository: LlmLabelRepository? = null
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -599,7 +611,8 @@ class HomeViewModel(
                     preferenceEventRepository = preferenceEventRepository,
                     sharedItemRepository = sharedItemRepository,
                     itemEmbeddingRepository = itemEmbeddingRepository,
-                    preferenceModelRepository = preferenceModelRepository
+                    preferenceModelRepository = preferenceModelRepository,
+                    llmLabelRepository = llmLabelRepository
                 ) as T
             }
         }

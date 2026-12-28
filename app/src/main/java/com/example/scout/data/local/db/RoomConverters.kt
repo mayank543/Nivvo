@@ -2,6 +2,7 @@ package com.example.scout.data.local.db
 
 import androidx.room.TypeConverter
 import com.example.scout.domain.learning.IntentScope
+import com.example.scout.domain.learning.LlmProvider
 import com.example.scout.domain.learning.ModelKind
 import com.example.scout.domain.learning.PreferenceEventType
 import com.example.scout.domain.learning.SharedItemIntent
@@ -97,4 +98,11 @@ class RoomConverters {
     @TypeConverter
     fun decodeModelKind(name: String): ModelKind =
         ModelKind.entries.firstOrNull { it.name == name } ?: ModelKind.RULES
+
+    @TypeConverter
+    fun encodeLlmProvider(provider: LlmProvider): String = provider.name
+
+    @TypeConverter
+    fun decodeLlmProvider(name: String): LlmProvider =
+        LlmProvider.entries.firstOrNull { it.name == name } ?: LlmProvider.NANO
 }

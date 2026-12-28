@@ -10,12 +10,17 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.scout.ScoutApplication
+import com.example.scout.data.ai.GeminiNanoProvider
+import com.example.scout.data.ai.GeminiRestClient
 import com.example.scout.data.ai.MlKitEmbeddingProvider
+import com.example.scout.data.ai.SecretKeyStore
 import com.example.scout.domain.extraction.DealEntityExtractor
 import com.example.scout.domain.learning.ClassifierWeights
+import com.example.scout.domain.learning.DealPayloadSanitizer
 import com.example.scout.domain.learning.HashedTokenEmbeddingProvider
 import com.example.scout.domain.learning.ItemEmbedding
 import com.example.scout.domain.learning.LabeledTrainingExample
+import com.example.scout.domain.learning.LlmFallbackOrchestrator
 import com.example.scout.domain.learning.LocalEmbeddingProvider
 import com.example.scout.domain.learning.LocalPreferenceClassifier
 import com.example.scout.domain.learning.ModelKind
@@ -23,9 +28,14 @@ import com.example.scout.domain.learning.PreferenceEventType
 import com.example.scout.domain.learning.PreferenceFeatures
 import com.example.scout.domain.learning.PreferenceModelState
 import com.example.scout.domain.learning.PreferenceProfileBuilder
+import com.example.scout.domain.learning.PreferenceRanker
 import com.example.scout.domain.learning.SharedItemIntent
 import com.example.scout.domain.learning.VectorMath
 import com.example.scout.domain.matching.DealMatcher
+import com.example.scout.domain.repository.LlmCacheRepository
+import com.example.scout.domain.repository.LlmLabelRepository
+import com.example.scout.domain.repository.LlmUsageRepository
+import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -59,8 +69,16 @@ class PreferenceMaintenanceWorker(
                 embeddingRepo = container.itemEmbeddingRepository,
                 modelRepo = container.preferenceModelRepository,
                 wishlistRepo = container.wishlistRepository,
+                llmCacheRepo = container.llmCacheRepository,
+                llmLabelRepo = container.llmLabelRepository,
+                llmUsageRepo = container.llmUsageRepository,
+                secretKeyStore = container.secretKeyStore,
                 hiddenKeys = prefs.hiddenLearnedKeys.toSet(),
                 manualOverrides = prefs.manualLearnedOverrides,
+                llmFallbackEnabled = prefs.llmFallbackEnabled,
+                llmCloudEnabled = prefs.llmCloudEnabled,
+                geminiModelName = prefs.geminiModelName,
+                llmDailyCap = prefs.llmDailyCap,
                 nowEpochMillis = System.currentTimeMillis()
             )
             Result.success()
@@ -78,8 +96,16 @@ class PreferenceMaintenanceWorker(
         embeddingRepo: com.example.scout.domain.repository.ItemEmbeddingRepository,
         modelRepo: com.example.scout.domain.repository.PreferenceModelRepository,
         wishlistRepo: com.example.scout.domain.repository.WishlistRepository,
+        llmCacheRepo: LlmCacheRepository,
+        llmLabelRepo: LlmLabelRepository,
+        llmUsageRepo: LlmUsageRepository,
+        secretKeyStore: SecretKeyStore,
         hiddenKeys: Set<String>,
         manualOverrides: Map<String, Double>,
+        llmFallbackEnabled: Boolean,
+        llmCloudEnabled: Boolean,
+        geminiModelName: String,
+        llmDailyCap: Int,
         nowEpochMillis: Long
     ) {
         val mlKitProvider = MlKitEmbeddingProvider()
@@ -212,13 +238,55 @@ class PreferenceMaintenanceWorker(
                 )
             }
 
+            val existingLlmLabels = llmLabelRepo.observeAll().first()
+
+            // Distill clear LLM labels back into local classifier training so future items
+            // resolve locally without calling the LLM again.
+            val distilledExamples = existingLlmLabels.values.mapNotNull { llmLabel ->
+                val label = when {
+                    llmLabel.score >= 60.0 -> 1.0
+                    llmLabel.score <= 40.0 -> 0.0
+                    else -> return@mapNotNull null
+                }
+                val deal = dealsByFp[llmLabel.fingerprint]
+                val enrichment = deal?.let { enrichments[it.id] }
+                val wishlistScore = if (deal != null) {
+                    (DealMatcher.evaluate(deal, enrichment, wishlist).score / 100.0).coerceIn(0.0, 1.0)
+                } else {
+                    0.0
+                }
+                val candVec = existingEmbeddings[llmLabel.fingerprint]?.vector
+                val embDelta = if (candVec != null) {
+                    val posVecs = (likedFingerprints - llmLabel.fingerprint).mapNotNull { existingEmbeddings[it]?.vector }
+                    val negVecs = (dislikedFingerprints - llmLabel.fingerprint).mapNotNull { existingEmbeddings[it]?.vector }
+                    VectorMath.tasteDelta(candVec, posVecs, negVecs)
+                } else {
+                    0.0
+                }
+                LabeledTrainingExample(
+                    features = PreferenceFeatures(
+                        brandWeight = llmLabel.brand?.let { profile.brandWeights[it] } ?: 0.0,
+                        categoryWeight = llmLabel.category?.let { profile.categoryWeights[it] } ?: 0.0,
+                        priceBandWeight = 0.0,
+                        discountBandWeight = 0.0,
+                        genderWeight = llmLabel.gender?.let { profile.genderWeights[it] } ?: 0.0,
+                        embeddingDelta = embDelta,
+                        wishlistMatchScore = wishlistScore,
+                        hasVerifiedPrice = if (enrichment?.sellingPriceInr != null) 1.0 else 0.0
+                    ),
+                    label = label,
+                    sampleWeight = 0.5,
+                    timestampEpochMillis = llmLabel.createdAtEpochMillis
+                )
+            }
+
             val currentActiveState = modelRepo.getActive(ModelKind.CLASSIFIER)
             val currentActiveWeights = currentActiveState?.let { ClassifierWeights.fromJson(it.weightsJson) }
             val (candidate, promoted) = LocalPreferenceClassifier.trainAndGate(
-                examples = trainingExamples,
+                examples = trainingExamples + distilledExamples,
                 currentActive = currentActiveWeights
             )
-            if (candidate != null) {
+            val effectiveClassifier = if (candidate != null) {
                 val state = PreferenceModelState(
                     id = UUID.randomUUID().toString(),
                     kind = ModelKind.CLASSIFIER,
@@ -230,8 +298,74 @@ class PreferenceMaintenanceWorker(
                 )
                 if (promoted) {
                     modelRepo.promote(state)
+                    candidate
                 } else {
                     modelRepo.saveCandidate(state)
+                    currentActiveWeights
+                }
+            } else {
+                currentActiveWeights
+            }
+
+            // Step 6: Optional LLM fallback for still-unclear items (never sends raw notification text).
+            if (llmFallbackEnabled) {
+                val unclearPayloads = deals.mapNotNull { deal ->
+                    if (deal.fingerprint in existingLlmLabels) return@mapNotNull null
+                    val enrichment = enrichments[deal.id]
+                    val entities = DealEntityExtractor.extract(deal, enrichment)
+                    val evaluation = DealMatcher.evaluate(deal, enrichment, wishlist)
+                    val candVec = existingEmbeddings[deal.fingerprint]?.vector
+                    val embDelta = if (candVec != null && (likedFingerprints.isNotEmpty() || dislikedFingerprints.isNotEmpty())) {
+                        val posVecs = (likedFingerprints - deal.fingerprint).mapNotNull { existingEmbeddings[it]?.vector }
+                        val negVecs = (dislikedFingerprints - deal.fingerprint).mapNotNull { existingEmbeddings[it]?.vector }
+                        if (posVecs.isEmpty() && negVecs.isEmpty()) null
+                        else VectorMath.tasteDelta(candVec, posVecs, negVecs)
+                    } else {
+                        null
+                    }
+                    val localRank = PreferenceRanker.rankOne(
+                        evaluation = evaluation,
+                        entities = entities,
+                        profile = profile,
+                        embeddingDelta = embDelta,
+                        classifier = effectiveClassifier,
+                        hasVerifiedPrice = enrichment?.sellingPriceInr != null
+                    )
+                    if (!localRank.needsLlm) return@mapNotNull null
+                    DealPayloadSanitizer.buildPayload(
+                        fingerprint = deal.fingerprint,
+                        candidateTitle = enrichment?.title ?: deal.rawTitle,
+                        enrichment = enrichment,
+                        entities = entities
+                    )
+                }.take(MAX_LLM_ITEMS_PER_RUN)
+
+                if (unclearPayloads.isNotEmpty()) {
+                    val nanoProvider = GeminiNanoProvider()
+                    val cloudProvider = if (llmCloudEnabled) {
+                        GeminiRestClient(secretKeyStore, geminiModelName)
+                    } else {
+                        null
+                    }
+                    try {
+                        val orchestrator = LlmFallbackOrchestrator(
+                            cacheRepo = llmCacheRepo,
+                            labelRepo = llmLabelRepo,
+                            usageRepo = llmUsageRepo,
+                            nanoProvider = nanoProvider,
+                            cloudProvider = cloudProvider
+                        )
+                        orchestrator.run(
+                            candidates = unclearPayloads,
+                            preferenceSummary = profile.toCompactSummary(),
+                            cloudEnabled = llmCloudEnabled,
+                            dailyCloudCap = llmDailyCap,
+                            dateKey = LocalDate.now().toString(),
+                            nowEpochMillis = nowEpochMillis
+                        )
+                    } finally {
+                        nanoProvider.close()
+                    }
                 }
             }
         } finally {
@@ -242,6 +376,7 @@ class PreferenceMaintenanceWorker(
     companion object {
         private const val PERIODIC_WORK_NAME = "scout_preference_maintenance_periodic"
         private const val ONE_TIME_WORK_NAME = "scout_preference_maintenance_once"
+        private const val MAX_LLM_ITEMS_PER_RUN = 16
 
         fun schedulePeriodic(context: Context) {
             val constraints = Constraints.Builder()

@@ -18,4 +18,8 @@ interface UserPreferencesRepository {
     suspend fun setPreferenceLearningEnabled(enabled: Boolean)
     suspend fun setLearnedKeyHidden(key: String, hidden: Boolean)
     suspend fun setManualLearnedOverride(key: String, weight: Double?)
+    suspend fun setLlmFallbackEnabled(enabled: Boolean)
+    suspend fun setLlmCloudEnabled(enabled: Boolean)
+    suspend fun setGeminiModelName(modelName: String)
+    suspend fun setLlmDailyCap(cap: Int)
 }

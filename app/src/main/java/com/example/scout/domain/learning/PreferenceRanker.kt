@@ -10,7 +10,8 @@ enum class RankingStep(val label: String) {
     RULES("Step 3 · Learned rules"),
     EMBEDDINGS("Step 4 · Similarity"),
     CLASSIFIER("Step 5 · On-device model"),
-    NEEDS_LLM("Step 5 · Unclear (local)")
+    NEEDS_LLM("Step 5 · Unclear (local)"),
+    LLM("Step 6 · AI fallback")
 }
 
 data class RankedDealResult(
@@ -37,7 +38,8 @@ object PreferenceRanker {
         profile: PreferenceProfile,
         embeddingDelta: Double?,
         classifier: ClassifierWeights?,
-        hasVerifiedPrice: Boolean
+        hasVerifiedPrice: Boolean,
+        llmLabel: LlmLabel? = null
     ): RankedDealResult {
         // Step 2: Explicit wishlist preferences always win when decisive.
         if (evaluation.verdict == OpportunityVerdict.BUY_NOW) {
@@ -126,17 +128,30 @@ object PreferenceRanker {
             val prob = classifier.predictProbability(features)
             val margin = abs(prob - 0.5)
             val isConfident = margin >= 0.15
+            if (isConfident) {
+                return RankedDealResult(
+                    score = ((prob * 0.85 + wishlistBoost) * 100.0).coerceIn(1.0, 94.0),
+                    stepUsed = RankingStep.CLASSIFIER,
+                    confidence = (margin * 2.0).coerceIn(0.0, 0.9),
+                    reasons = listOf("Local model (${(prob * 100).toInt()}% fit)") + ruleReasons.take(1),
+                    needsLlm = false
+                )
+            }
+            if (llmLabel != null) {
+                return fromLlmLabel(llmLabel, wishlistBoost)
+            }
             return RankedDealResult(
                 score = ((prob * 0.85 + wishlistBoost) * 100.0).coerceIn(1.0, 94.0),
-                stepUsed = if (isConfident) RankingStep.CLASSIFIER else RankingStep.NEEDS_LLM,
+                stepUsed = RankingStep.NEEDS_LLM,
                 confidence = (margin * 2.0).coerceIn(0.0, 0.9),
-                reasons = if (isConfident) {
-                    listOf("Local model (${(prob * 100).toInt()}% fit)") + ruleReasons.take(1)
-                } else {
-                    listOf("Unclear fit — queued for optional LLM")
-                },
-                needsLlm = !isConfident
+                reasons = listOf("Unclear fit — queued for optional LLM"),
+                needsLlm = true
             )
+        }
+
+        // Step 6: Optional LLM fallback label (already cached locally).
+        if (llmLabel != null) {
+            return fromLlmLabel(llmLabel, wishlistBoost)
         }
 
         // Fallback when no classifier exists yet and earlier steps were not decisive.
@@ -150,6 +165,15 @@ object PreferenceRanker {
             needsLlm = true
         )
     }
+
+    private fun fromLlmLabel(label: LlmLabel, wishlistBoost: Double): RankedDealResult =
+        RankedDealResult(
+            score = (label.score + wishlistBoost * 40.0).coerceIn(1.0, 95.0),
+            stepUsed = RankingStep.LLM,
+            confidence = label.confidence.coerceIn(0.1, 0.95),
+            reasons = listOf(label.reason),
+            needsLlm = false
+        )
 
     /**
      * Re-orders [items] by learned score while reserving up to [explorationSlots] positions

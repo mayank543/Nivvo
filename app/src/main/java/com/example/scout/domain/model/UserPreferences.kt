@@ -38,5 +38,14 @@ data class UserPreferences(
     val archivedDealIds: List<String> = emptyList(),
     val preferenceLearningEnabled: Boolean = false,
     val hiddenLearnedKeys: List<String> = emptyList(),
-    val manualLearnedOverrides: Map<String, Double> = emptyMap()
-)
+    val manualLearnedOverrides: Map<String, Double> = emptyMap(),
+    val llmFallbackEnabled: Boolean = false,
+    val llmCloudEnabled: Boolean = false,
+    val geminiModelName: String = DEFAULT_GEMINI_MODEL,
+    val llmDailyCap: Int = DEFAULT_LLM_DAILY_CAP
+) {
+    companion object {
+        const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash-lite"
+        const val DEFAULT_LLM_DAILY_CAP = 20
+    }
+}
