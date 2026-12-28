@@ -72,7 +72,9 @@ import com.example.scout.data.ingestion.NotificationDiagnostics
 import com.example.scout.data.ingestion.NotificationDiagnosticsState
 import com.example.scout.data.work.PreferenceMaintenanceWorker
 import com.example.scout.domain.dedup.DealFingerprinter
+import com.example.scout.domain.learning.EvaluationReport
 import com.example.scout.domain.learning.LlmUsageDaily
+import com.example.scout.domain.learning.PreferenceEvaluationCalculator
 import com.example.scout.domain.learning.PreferenceEvent
 import com.example.scout.domain.learning.PreferenceModelState
 import com.example.scout.domain.learning.PreferenceProfile
@@ -83,6 +85,7 @@ import com.example.scout.domain.model.UserPreferences
 import com.example.scout.ui.theme.ScoutTheme
 import java.text.DateFormat
 import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -100,6 +103,8 @@ fun SettingsRoute(
     val activeModelState by viewModel.activeModelState.collectAsStateWithLifecycle()
     val todayLlmUsage by viewModel.todayLlmUsage.collectAsStateWithLifecycle()
     val hasApiKey by viewModel.hasApiKey.collectAsStateWithLifecycle()
+    val evaluationReport by viewModel.evaluationReport.collectAsStateWithLifecycle()
+    val evalWindowDays by viewModel.evalWindowDays.collectAsStateWithLifecycle()
     val diagnosticsState by diagnostics.state.collectAsStateWithLifecycle()
     var listenerAccessGranted by remember {
         mutableStateOf(NotificationAccessHelper.isAccessGranted(context))
@@ -180,6 +185,9 @@ fun SettingsRoute(
         onSaveApiKey = viewModel::saveApiKey,
         onClearApiKey = viewModel::clearApiKey,
         onClearLlmCache = viewModel::clearLlmCache,
+        evaluationReport = evaluationReport,
+        evalWindowDays = evalWindowDays,
+        onSelectEvalWindow = viewModel::setEvalWindowDays,
         modifier = modifier
     )
 }
@@ -208,6 +216,8 @@ fun SettingsScreen(
     activeModelState: PreferenceModelState? = null,
     todayLlmUsage: LlmUsageDaily = LlmUsageDaily(""),
     hasApiKey: Boolean = false,
+    evaluationReport: EvaluationReport = EvaluationReport(),
+    evalWindowDays: Int? = 30,
     onTogglePreferenceLearning: (Boolean) -> Unit = {},
     onRebuildPreferencesNow: () -> Unit = {},
     onHideLearnedKey: (String) -> Unit = {},
@@ -221,11 +231,13 @@ fun SettingsScreen(
     onSelectLlmDailyCap: (Int) -> Unit = {},
     onSaveApiKey: (String) -> Unit = {},
     onClearApiKey: () -> Unit = {},
-    onClearLlmCache: () -> Unit = {}
+    onClearLlmCache: () -> Unit = {},
+    onSelectEvalWindow: (Int?) -> Unit = {}
 ) {
     var showEventLogSheet by remember { mutableStateOf(false) }
     var showLearnedSheet by remember { mutableStateOf(false) }
     var showLlmSheet by remember { mutableStateOf(false) }
+    var showEvalSheet by remember { mutableStateOf(false) }
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -394,6 +406,15 @@ fun SettingsScreen(
                         }
                     }
                 )
+                ListItem(
+                    headlineContent = { Text(text = stringResource(R.string.settings_eval_row_title)) },
+                    supportingContent = { Text(text = stringResource(R.string.settings_eval_row_subtitle)) },
+                    trailingContent = {
+                        TextButton(onClick = { showEvalSheet = true }) {
+                            Text(text = stringResource(R.string.home_show_details))
+                        }
+                    }
+                )
             }
             item {
                 SectionHeader(text = stringResource(R.string.settings_data_section))
@@ -403,6 +424,15 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+
+    if (showEvalSheet) {
+        EvaluationSheet(
+            report = evaluationReport,
+            selectedWindowDays = evalWindowDays,
+            onSelectWindow = onSelectEvalWindow,
+            onDismiss = { showEvalSheet = false }
+        )
     }
 
     if (showLlmSheet) {
@@ -441,6 +471,225 @@ fun SettingsScreen(
             onClearAll = onClearPreferenceEvents,
             onDismiss = { showEventLogSheet = false }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun EvaluationSheet(
+    report: EvaluationReport,
+    selectedWindowDays: Int?,
+    onSelectWindow: (Int?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_eval_row_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.action_close))
+                }
+            }
+
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = selectedWindowDays == 7,
+                    onClick = { onSelectWindow(7) },
+                    label = { Text(stringResource(R.string.settings_eval_window_7d)) }
+                )
+                FilterChip(
+                    selected = selectedWindowDays == 30,
+                    onClick = { onSelectWindow(30) },
+                    label = { Text(stringResource(R.string.settings_eval_window_30d)) }
+                )
+                FilterChip(
+                    selected = selectedWindowDays == null,
+                    onClick = { onSelectWindow(null) },
+                    label = { Text(stringResource(R.string.settings_eval_window_all)) }
+                )
+            }
+
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_eval_top10_title),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    if (report.positiveInteractionsCount == 0) {
+                        Text(
+                            text = stringResource(R.string.settings_eval_collecting),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.settings_eval_learned_label),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = PreferenceEvaluationCalculator.formatPercent(report.learnedTop10Share),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "${report.learnedTop10Count}/${report.positiveInteractionsCount} deals",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = stringResource(R.string.settings_eval_baseline_label),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = PreferenceEvaluationCalculator.formatPercent(report.baselineTop10Share),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (report.baselineComparedCount > 0) {
+                                        "${report.baselineTop10Count}/${report.baselineComparedCount} deals"
+                                    } else {
+                                        "No baseline yet"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        report.top10DeltaPoints?.let { delta ->
+                            val deltaLabel = when {
+                                delta > 0 -> "+$delta pts vs baseline"
+                                delta < 0 -> "$delta pts vs baseline"
+                                else -> "0 pts vs baseline"
+                            }
+                            Text(
+                                text = deltaLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (delta >= 0) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_eval_llm_title),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    val callsPer100Label = report.llmCallsPer100Deals?.let {
+                        String.format(Locale.US, "%.1f", it)
+                    } ?: "—"
+                    Text(
+                        text = stringResource(R.string.settings_eval_calls_per_100, callsPer100Label),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.settings_eval_cache_hit_rate,
+                            PreferenceEvaluationCalculator.formatPercent(report.cacheHitRate)
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.settings_eval_llm_breakdown,
+                            report.totalNanoCalls,
+                            report.totalCloudCalls,
+                            report.totalCacheHits,
+                            report.totalFailedCalls,
+                            report.totalLlmLabels
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_eval_model_battery_title),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = if (report.modelAccuracyPercent == null) {
+                            stringResource(R.string.settings_learning_model_none)
+                        } else {
+                            stringResource(
+                                R.string.settings_learning_model_active,
+                                report.modelAccuracyPercent,
+                                report.modelSampleCount
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        text = report.batteryProfileLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_eval_battery_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 }
 

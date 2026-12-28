@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.scout.data.ai.SecretKeyStore
+import com.example.scout.domain.learning.EvaluationReport
 import com.example.scout.domain.learning.LlmUsageDaily
 import com.example.scout.domain.learning.ModelKind
+import com.example.scout.domain.learning.PreferenceEvaluationCalculator
 import com.example.scout.domain.learning.PreferenceEvent
 import com.example.scout.domain.learning.PreferenceModelState
 import com.example.scout.domain.learning.PreferenceProfile
@@ -13,6 +15,7 @@ import com.example.scout.domain.learning.PreferenceProfileBuilder
 import com.example.scout.domain.learning.SharedItem
 import com.example.scout.domain.model.AlertThreshold
 import com.example.scout.domain.model.UserPreferences
+import com.example.scout.domain.repository.DealRepository
 import com.example.scout.domain.repository.LlmCacheRepository
 import com.example.scout.domain.repository.LlmLabelRepository
 import com.example.scout.domain.repository.LlmUsageRepository
@@ -38,12 +41,16 @@ class SettingsViewModel(
     private val llmCacheRepository: LlmCacheRepository? = null,
     private val llmLabelRepository: LlmLabelRepository? = null,
     private val llmUsageRepository: LlmUsageRepository? = null,
-    private val secretKeyStore: SecretKeyStore? = null
+    private val secretKeyStore: SecretKeyStore? = null,
+    private val dealRepository: DealRepository? = null
 ) : ViewModel() {
 
     private val todayKey = LocalDate.now().toString()
     private val _hasApiKey = MutableStateFlow(secretKeyStore?.hasKey() == true)
     val hasApiKey: StateFlow<Boolean> = _hasApiKey.asStateFlow()
+
+    private val _evalWindowDays = MutableStateFlow<Int?>(30)
+    val evalWindowDays: StateFlow<Int?> = _evalWindowDays.asStateFlow()
 
     val uiState: StateFlow<UserPreferences> = preferencesRepository.observe().stateIn(
         scope = viewModelScope,
@@ -78,6 +85,41 @@ class SettingsViewModel(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = LlmUsageDaily(todayKey)
         )
+
+    private val allUsageFlow = llmUsageRepository?.observeAll() ?: flowOf(emptyList())
+    private val allLabelsFlow = llmLabelRepository?.observeAll() ?: flowOf(emptyMap())
+    private val allDealsFlow = dealRepository?.observeRecent(limit = 500) ?: flowOf(emptyList())
+
+    val evaluationReport: StateFlow<EvaluationReport> = combine(
+        preferenceEvents,
+        allUsageFlow,
+        allDealsFlow,
+        allLabelsFlow,
+        combine(activeModelState, uiState, _evalWindowDays) { model, prefs, window ->
+            Triple(model, prefs, window)
+        }
+    ) { events, usageRows, deals, labels, (model, prefs, window) ->
+        PreferenceEvaluationCalculator.compute(
+            events = events,
+            usageRows = usageRows,
+            totalDealsCount = deals.size,
+            totalLlmLabels = labels.size,
+            activeModel = model,
+            llmFallbackEnabled = prefs.llmFallbackEnabled,
+            llmCloudEnabled = prefs.llmCloudEnabled,
+            dailyCloudCap = prefs.llmDailyCap,
+            windowDays = window,
+            nowEpochMillis = System.currentTimeMillis()
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = EvaluationReport(windowDays = 30)
+    )
+
+    fun setEvalWindowDays(days: Int?) {
+        _evalWindowDays.value = days
+    }
 
     val learnedProfile: StateFlow<PreferenceProfile> = combine(
         preferenceEvents,
@@ -220,7 +262,8 @@ class SettingsViewModel(
             llmCacheRepository: LlmCacheRepository? = null,
             llmLabelRepository: LlmLabelRepository? = null,
             llmUsageRepository: LlmUsageRepository? = null,
-            secretKeyStore: SecretKeyStore? = null
+            secretKeyStore: SecretKeyStore? = null,
+            dealRepository: DealRepository? = null
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -236,7 +279,8 @@ class SettingsViewModel(
                         llmCacheRepository = llmCacheRepository,
                         llmLabelRepository = llmLabelRepository,
                         llmUsageRepository = llmUsageRepository,
-                        secretKeyStore = secretKeyStore
+                        secretKeyStore = secretKeyStore,
+                        dealRepository = dealRepository
                     ) as T
                 }
             }

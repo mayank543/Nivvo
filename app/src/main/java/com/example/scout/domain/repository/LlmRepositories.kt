@@ -23,6 +23,7 @@ interface LlmLabelRepository {
 
 interface LlmUsageRepository {
     fun observeForDate(dateKey: String): Flow<LlmUsageDaily>
+    fun observeAll(): Flow<List<LlmUsageDaily>>
     suspend fun getForDate(dateKey: String): LlmUsageDaily
     suspend fun increment(
         dateKey: String,

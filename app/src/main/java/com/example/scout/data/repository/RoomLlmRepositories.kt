@@ -70,6 +70,9 @@ class RoomLlmUsageRepository(
     override fun observeForDate(dateKey: String): Flow<LlmUsageDaily> =
         dao.observeForDate(dateKey).map { it?.toDomain() ?: LlmUsageDaily(dateKey = dateKey) }
 
+    override fun observeAll(): Flow<List<LlmUsageDaily>> =
+        dao.observeAll().map { rows -> rows.map(LlmUsageDailyEntity::toDomain) }
+
     override suspend fun getForDate(dateKey: String): LlmUsageDaily =
         dao.getForDate(dateKey)?.toDomain() ?: LlmUsageDaily(dateKey = dateKey)
 
@@ -144,6 +147,9 @@ class InMemoryLlmUsageRepository : LlmUsageRepository {
 
     override fun observeForDate(dateKey: String): Flow<LlmUsageDaily> =
         state.map { it[dateKey] ?: LlmUsageDaily(dateKey = dateKey) }
+
+    override fun observeAll(): Flow<List<LlmUsageDaily>> =
+        state.map { map -> map.values.sortedByDescending { it.dateKey } }
 
     override suspend fun getForDate(dateKey: String): LlmUsageDaily =
         state.value[dateKey] ?: LlmUsageDaily(dateKey = dateKey)

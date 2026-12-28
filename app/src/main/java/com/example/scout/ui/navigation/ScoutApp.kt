@@ -187,7 +187,8 @@ fun ScoutApp(
                         llmCacheRepository = llmCacheRepository,
                         llmLabelRepository = llmLabelRepository,
                         llmUsageRepository = llmUsageRepository,
-                        secretKeyStore = secretKeyStore
+                        secretKeyStore = secretKeyStore,
+                        dealRepository = dealRepository
                     )
                 )
                 SettingsRoute(

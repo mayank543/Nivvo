@@ -47,6 +47,9 @@ interface LlmUsageDao {
     @Query("SELECT * FROM llm_usage_daily WHERE date_key = :dateKey LIMIT 1")
     fun observeForDate(dateKey: String): Flow<LlmUsageDailyEntity?>
 
+    @Query("SELECT * FROM llm_usage_daily ORDER BY date_key DESC")
+    fun observeAll(): Flow<List<LlmUsageDailyEntity>>
+
     @Query("SELECT * FROM llm_usage_daily WHERE date_key = :dateKey LIMIT 1")
     suspend fun getForDate(dateKey: String): LlmUsageDailyEntity?
 
